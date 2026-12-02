@@ -11,7 +11,7 @@ Value toValue (const juce::var& v) { return mosaic::json::parse (juce::JSON::toS
 uint64_t idHash (const juce::String& s) { const auto u = s.toStdString(); return mosaic::VoiceEngine::hashId (u.data(), u.size()); }
 std::string waveKeyFor (const mosaic::TableSettings& S)
 {
-    char b[256]; std::snprintf (b, sizeof b, "%s|%.17g|%.17g|%.17g|%.17g|%.17g", S.table.c_str(), S.scan, S.M1, S.M2, S.M3, S.M4); return b;
+    char b[256]; std::snprintf (b, sizeof b, "%s|%.17g|%.17g|%.17g|%.17g|%.17g", S.table.c_str(), S.scan, S.M1, S.M2, S.M3, S.M4); return b + mosaic::tableSig (S);
 }
 }
 

@@ -1,6 +1,6 @@
 """TABLE wavetables: C++ WtCore vs the page's own wt-json core (run in Node), for every table at 3 scan positions × 2 macro sets."""
 import subprocess, numpy as np, json, sys
-subprocess.run(['node', 'wt_dump.js', '/tmp/mzwt/wtcore.js', '/tmp/mzwt/bank.json', '/tmp/mzwt/js.bin'], check=True)
+subprocess.run(['node', 'wt_dump.js', 'wtcore_page.js', '/tmp/mzwt/bank.json', '/tmp/mzwt/js.bin'], check=True)
 subprocess.run(['/tmp/wt_dump', '/tmp/mzwt/bank.json', '/tmp/mzwt/c.bin'], check=True)
 j = np.fromfile('/tmp/mzwt/js.bin', dtype=np.float32); c = np.fromfile('/tmp/mzwt/c.bin', dtype=np.float32)
 ids = [t['id'] for t in json.load(open('/tmp/mzwt/bank.json'))['tables']]

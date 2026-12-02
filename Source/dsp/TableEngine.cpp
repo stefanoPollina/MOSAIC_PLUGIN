@@ -86,9 +86,33 @@ wa::WavePtr waveFrom (const std::vector<float>& re, const std::vector<float>& im
 }
 } // namespace
 
+namespace
+{
+void sigOf (const Value& v, std::string& o)   // a compact, exact text form of a JSON value (for cache keys)
+{
+    char b[32];
+    switch (v.type)
+    {
+        case Value::Null: o += 'n'; break;
+        case Value::Bool: o += v.b ? 't' : 'f'; break;
+        case Value::Number: std::snprintf (b, sizeof b, "%.17g", v.num); o += b; break;
+        case Value::String: o += '"'; o += v.str; o += '"'; break;
+        case Value::Array: o += '['; for (auto& x : v.arr) { sigOf (x, o); o += ','; } o += ']'; break;
+        case Value::Object: o += '{'; for (auto& [k, x] : v.obj) { o += k; o += ':'; sigOf (x, o); o += ','; } o += '}'; break;
+    }
+}
+}
+
+const Value* tableDef (const wt::Bank& bank, const TableSettings& s, Value& tmp)
+{
+    const Value* def = bank.find (s.table); if (! def) return nullptr;
+    if (s.table == "FOURIER" && s.harm.isObject()) { tmp = *def; tmp.obj["params"] = s.harm; return &tmp; }   // params: c.getS().harm || DEFAULT
+    return def;
+}
+
 std::shared_ptr<TableWaves> buildTableWaves (const wt::Bank& bank, const TableSettings& S, double sr)
 {
-    auto w = std::make_shared<TableWaves>(); const Value* def = bank.find (S.table); if (! def) return nullptr;
+    Value tmp; auto w = std::make_shared<TableWaves>(); const Value* def = tableDef (bank, S, tmp); if (! def) return nullptr;
     wt::Macros mv; mv.given = true; mv.M1 = S.M1; mv.M2 = S.M2; mv.M3 = S.M3; mv.M4 = S.M4;
     const auto st = wt::renderStereo (*def, S.scan, bank, mv);
     std::vector<float> re, im; wt::waveCoefficients (st.L, 512, re, im);
@@ -109,7 +133,7 @@ void TableEngine::prepare (double sampleRate)
 
 std::string TableEngine::waveKey() const
 {
-    char b[256]; std::snprintf (b, sizeof b, "%s|%.17g|%.17g|%.17g|%.17g|%.17g", S.table.c_str(), S.scan, S.M1, S.M2, S.M3, S.M4); return b;
+    char b[256]; std::snprintf (b, sizeof b, "%s|%.17g|%.17g|%.17g|%.17g|%.17g", S.table.c_str(), S.scan, S.M1, S.M2, S.M3, S.M4); return b + tableSig (S);
 }
 
 std::vector<std::string> TableEngine::starterNames() const
@@ -135,6 +159,7 @@ TableSettings TableEngine::parseSettings (const Value& state, const wt::Bank& bk
         if (w["follow"].type == Value::String) n.follow = w["follow"].str;
         if (w["mode"].type == Value::String) n.mode = w["mode"].str;
         n.motion = normMotion (w["motion"]);
+        if (w["harm"].isObject()) { n.harm = w["harm"]; n.harmSig.clear(); sigOf (n.harm, n.harmSig); }
     }
     else if (starter) n = starterFor (*starter);
     else n.on = false;
@@ -324,13 +349,13 @@ bool TableEngine::usesScan() const
 
 std::string TableEngine::motionKeyFor (const TableSettings& s)
 {
-    char b[200]; std::snprintf (b, sizeof b, "%s|%.17g|%.17g|%.17g|%.17g", s.table.c_str(), s.M1, s.M2, s.M3, s.M4); return b;
+    char b[200]; std::snprintf (b, sizeof b, "%s|%.17g|%.17g|%.17g|%.17g", s.table.c_str(), s.M1, s.M2, s.M3, s.M4); return b + tableSig (s);
 }
 
 std::shared_ptr<TableWaves> TableEngine::buildMotionFrame (const wt::Bank& bk, const TableSettings& s, int idx, double sampleRate)
 {
     // one full-band wave per scan step (the browser band-limits it per pitch)
-    auto w = std::make_shared<TableWaves>(); const Value* def = bk.find (s.table); if (! def) return nullptr;
+    Value tmp; auto w = std::make_shared<TableWaves>(); const Value* def = tableDef (bk, s, tmp); if (! def) return nullptr;
     wt::Macros mv; mv.given = true; mv.M1 = s.M1; mv.M2 = s.M2; mv.M3 = s.M3; mv.M4 = s.M4;
     const auto st = wt::renderStereo (*def, idx / 16.0, bk, mv); std::vector<float> re, im;
     wt::waveCoefficients (st.L, 512, re, im); w->L[0] = waveFrom (re, im, 512, sampleRate);

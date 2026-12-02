@@ -24,7 +24,12 @@ struct TableSettings
     bool on = false; std::string table = "WT17"; double scan = .5, M1 = 0, M2 = 0, M3 = 0, M4 = 0, level = .6, attack = .01, decay = .35, sustain = .75, release = .4,
            cutoff = 9000, res = .8, detune = 14, fmDepth = 0, selfFm = 0, fmRatio = 2; int unison = 1, octave = 0, poly = 12;
     std::string follow = "A", mode = "replace"; Motion motion;
+    json::Value harm; std::string harmSig;   // WAVE's Harmonic Draw harmonics (wtLab.harm), used when table is FOURIER
 };
+// what identifies a table's sound beyond its id: the Harmonic Draw harmonics when the table is FOURIER (as the page's waveSignature)
+inline std::string tableSig (const TableSettings& s) { return s.table == "FOURIER" ? "|" + s.harmSig : std::string(); }
+// the table definition to render: the bank's, with Harmonic Draw's params taken from the patch
+const json::Value* tableDef (const wt::Bank& bank, const TableSettings& s, json::Value& tmp);
 
 // the waves for one table / scan / macro setting: one PeriodicWave per band limit (MIPS), L and (when wide) R
 struct TableWaves { std::array<wa::WavePtr, 10> L, R; bool stereo = false; double pitchDiv = 1; std::string key; };
