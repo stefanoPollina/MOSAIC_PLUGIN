@@ -3,6 +3,8 @@ name: Build Mosaic for Windows
 # Every push builds Mosaic (VST3 + standalone) and an installer on GitHub's Windows machines and, on main,
 # publishes them as a Release anyone can download without signing in:
 #   https://github.com/stefanoPollina/MOSAIC_PLUGIN/releases/latest
+# A branch named trial... publishes a test pre-release instead (tag v<version>-test, never marked latest, so the
+# landing page's latest-download links never pick it up), with installer/TEST-NOTES.md as its notes.
 on:
   push:
   workflow_dispatch:
@@ -59,6 +61,20 @@ jobs:
           $notes = "Mosaic $ver for Windows.`n`n- **Mosaic-Windows-Setup.exe**: the installer (VST3 + standalone). Close your DAW first, then rescan plugins.`n- **Mosaic-Windows-Plugins.zip**: the same files to copy by hand (the VST3 goes in C:\Program Files\Common Files\VST3), plus **Mosaic-Manual.pdf**, the instruction manual.`n`nBuilt from $env:GITHUB_SHA."
           gh release create "v$ver" rel\Mosaic-Windows-Setup.exe rel\Mosaic-Windows-Plugins.zip --title "Mosaic $ver" --notes $notes --latest --target $env:GITHUB_SHA
 
+      - name: Publish a test pre-release (trial branches; never "latest")
+        if: startsWith(github.ref, 'refs/heads/trial')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(MOSAIC VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $ver = "$v.$env:GITHUB_RUN_NUMBER"
+          New-Item -ItemType Directory -Force rel | Out-Null
+          Copy-Item (Get-ChildItem installer\Output\*.exe | Select-Object -First 1).FullName rel\Mosaic-Windows-Setup.exe
+          Compress-Archive -Path dist\Mosaic.exe, dist\Mosaic.vst3, docs\Mosaic-Manual.pdf -DestinationPath rel\Mosaic-Windows-Plugins.zip
+          $notes = (Get-Content installer\TEST-NOTES.md -Raw) + "`n`nBuilt from $env:GITHUB_SHA on $env:GITHUB_REF_NAME."
+          gh release create "v$ver-test" rel\Mosaic-Windows-Setup.exe rel\Mosaic-Windows-Plugins.zip --title "Mosaic $ver (test build)" --notes $notes --prerelease --latest=false --target $env:GITHUB_SHA
+
       # ---- Mosaic FX (the effect plugin). Runs after Mosaic's own release and may fail without affecting it:
       # it builds its own target, installer (installer/OutputFX) and download, and never replaces a Mosaic file.
       - name: Build Mosaic FX
@@ -90,14 +106,15 @@ jobs:
           path: distfx/
 
       - name: Add Mosaic FX to the Release
-        if: github.ref == 'refs/heads/main' && steps.fxinst.outcome == 'success'
+        if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/trial')) && steps.fxinst.outcome == 'success'
         continue-on-error: true
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(MOSAIC VERSION ([0-9.]+)').Matches[0].Groups[1].Value
-          gh release upload "v$v.$env:GITHUB_RUN_NUMBER" distfx\Mosaic-FX-Windows-Setup.exe distfx\Mosaic-FX-Windows-Plugins.zip
+          $tag = "v$v.$env:GITHUB_RUN_NUMBER"; if ($env:GITHUB_REF -ne 'refs/heads/main') { $tag = "$tag-test" }
+          gh release upload $tag distfx\Mosaic-FX-Windows-Setup.exe distfx\Mosaic-FX-Windows-Plugins.zip
 
 
   # ---- the Mac build: Mosaic and Mosaic FX Suite as VST3 + Audio Unit (+ Mosaic's standalone app), Apple Silicon and
@@ -152,9 +169,10 @@ jobs:
           path: dist/*.zip
 
       - name: Add the Mac downloads to the Release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/trial')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           v=$(sed -n 's/^project(MOSAIC VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-          gh release upload "v$v.$GITHUB_RUN_NUMBER" dist/*.zip
+          tag="v$v.$GITHUB_RUN_NUMBER"; [ "$GITHUB_REF" = "refs/heads/main" ] || tag="$tag-test"
+          gh release upload "$tag" dist/*.zip
