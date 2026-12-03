@@ -49,6 +49,8 @@
       }
       if (!tab.classList.contains('on')) tab.click();
       try { lfoCard(); xyNote(); } catch (e) { console.error(e); }
+      // the synth's SIGNAL note (voices, oscillators, layers) does not describe an effect plugin
+      try { document.querySelectorAll('.page-fx section.panel > h3').forEach((h) => { if (h.textContent.trim() === 'SIGNAL') h.parentElement.style.display = 'none'; }); } catch (e) { /* layout only */ }
       requestAnimationFrame(() => requestAnimationFrame(reveal));
     };
     /* ---- MOSAIC LFOs: three tempo-synced LFOs (or 16-step patterns) that move FX controls; the plugin runs them on the DAW's beat ---- */
