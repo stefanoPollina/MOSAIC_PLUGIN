@@ -470,6 +470,7 @@ out.push('#include "FormulaRuntime.h"');
 out.push('#include <climits>');
 out.push('namespace flab {');
 out.push('using namespace jsrt;');
+out.push('static std::string flab_join(const char* const* p, size_t n) { std::string s; for (size_t i = 0; i < n; ++i) s += p[i]; return s; }');
 const decls = [], defs = [], inits = [];
 function isPureLiteral(n) {
   if (!n) return false;
@@ -488,8 +489,8 @@ for (const s of ast.body) {
         const json = JSON.stringify(val);
         if (json === undefined || /\bNaN\b|Infinity/.test(json) && typeof val !== 'string') throw new Error('non-JSON literal ' + d.id.name);
         const name = `J_${d.id.name}`;
-        decls.push(`static const char* ${name} = ${cppRaw(json)};`);
-        inits.push(`G_${d.id.name} = jsrt::jsonToV(${name});`);
+        decls.push(`static const char* const ${name}[] = {${cppPieces(json)}};`);
+        inits.push(`G_${d.id.name} = jsrt::jsonToV(flab_join(${name}, sizeof(${name}) / sizeof(*${name})));`);
       } else inits.push(`G_${d.id.name} = ${toV(expr(d.init))};`);
     }
   } else if (s.type === 'FunctionDeclaration') {
@@ -513,11 +514,15 @@ for (const s of ast.body) {
   } else if (s.type === 'ExpressionStatement' || s.type === 'EmptyStatement') { /* registerProcessor(...) */ }
   else throw new Error('top-level ' + s.type);
 }
-function cppRaw(s) { const parts = []; for (let i = 0; i < s.length; i += 16000) parts.push('R"JSON(' + s.slice(i, i + 16000) + ')JSON"'); return parts.join('\n'); }
+// MSVC caps one string literal at ~16 KB and adjacent literals at 64 KB in total: data goes out as separate pieces, joined at start-up
+function cppPieces(s) { const parts = []; for (let i = 0; i < s.length; i += 12000) parts.push('R"JSON(' + s.slice(i, i + 12000) + ')JSON"'); return parts.join(',\n'); }
 out.push(decls.join('\n'));
 out.push(defs.join('\n\n'));
 out.push('void initGlobals() {\n jsrt::V self; (void)self;\n' + inits.join('\n') + '\n}');
 out.push('jsrt::V newLab() { return make_Lab(); }');
+// the page's top-level functions and data, by name (the host calls isTemporal)
+const gnames = ast.body.flatMap((s) => s.type === 'VariableDeclaration' ? s.declarations.map((d) => d.id.name) : s.type === 'FunctionDeclaration' ? [s.id.name] : []);
+out.push('jsrt::V getGlobal(const std::string& n) {\n' + gnames.map((g) => `  if (n == ${JSON.stringify(g)}) return G_${g};`).join('\n') + '\n  return jsrt::V();\n}');
 out.push('} // namespace flab');
 fs.writeFileSync(process.argv[3], out.join('\n') + '\n');
 console.log('wrote', process.argv[3], out.join('\n').length, 'chars;', [...new Set(refBinding.values())].filter((b) => b.boxed).length, 'boxed bindings,', [...new Set(refBinding.values())].filter((b) => b.directFn).length, 'direct lambdas');

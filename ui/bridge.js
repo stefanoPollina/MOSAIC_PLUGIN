@@ -265,6 +265,9 @@
 
   /* ---------- Mosaic's Engine, playing through the plugin ---------- */
   MP.makeEngine = (Base) => {
+  // the page keyboard's lowest note (Mosaic's keyBase: 12 * (octave + 1); octave 1 = C1 by default)
+  function keyBaseNow() { const t = (document.getElementById('octLabel') || {}).textContent || ''; const o = parseInt(String(t).replace(/^C/, ''), 10); return Number.isFinite(o) ? 12 * (o + 1) : 24; }
+
     class PluginEngine extends Base {
       constructor() { super(); this.ctx = fakeCtx; this.audioRenderer = 'worklet'; }
       get renderedUntil() { return now(); } set renderedUntil(v) {}
@@ -284,13 +287,22 @@
         if (FXO && s.fx) { if (!MP.lfoCfg) MP.lfoCfg = lfoDefaults(); s.fx.lfo = MP.lfoCfg; }
         try { if (window.MosaicWT) window.MosaicWT.hooks.state(this, s); } catch (e) { /* the TABLE editor only */ }
         if (!this.ready) return;
+        this.watchOctave();
         const L = s.layers || {};
         send({ type: 'state', slim: this.slimState(s), fx: s.fx || {}, master: s.master, bpm: (s.seq && s.seq.bpm) || 120, name: s.name || '', wtLab: s.wtLab || null,
+          formulaLab: s.formulaLab || null, keyBase: keyBaseNow(),
           aOn: !(L.A && L.A.enabled === false), bOn: !(L.B && L.B.enabled === false), polyphony: s.polyphony || 8, glide: s.glide || 0 });
         J.emitEvent('ui', { state: JSON.stringify(s) });
         slotsOut();
       }
       applyFx() { if (this.state) this.setState(this.state); }
+      // Formula maps keys from the page keyboard's octave (keyBase): resend when it changes
+      watchOctave() {
+        if (this.octWatch) return;
+        const lab = document.getElementById('octLabel'); if (!lab) { setTimeout(() => this.watchOctave(), 500); return; }
+        this.octWatch = new MutationObserver(() => { if (this.state) this.setState(this.state); });
+        this.octWatch.observe(lab, { childList: true, characterData: true, subtree: true });
+      }
       // TABLE voices are played by the plugin from these same messages
       noteOn(id, note, vel = 100, opts = {}) { if (!this.node) return; send({ type: 'on', id, note, vel, layer: opts.layer || 'A', glide: opts.glide || 0, legato: !!opts.legato, time: opts.time || now() }); }
       noteOff(id, time) { if (this.node) send({ type: 'off', id, time: time || now() }); }

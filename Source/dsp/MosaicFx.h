@@ -54,7 +54,8 @@ public:
     void prepare (double sampleRate, uint32_t seed);   // builds the graph (as buildFx) at time 0
     void apply (const FxState& f, double now);         // as applyFx at time `now` (seconds)
     void setGate (double value, double time, bool cancel);
-    void process (float* L, float* R, int n, double now);   // n <= 128
+    void process (float* L, float* R, int n, double now);
+    const float* masterAddL = nullptr; const float* masterAddR = nullptr;   // n frames added at the master gain's input (Formula, BUS off); n <= 128
     void loadImpulse (double seconds);
     // the plugin builds new impulses off the audio thread and hands them in (JUCE loads and crossfades them in the background)
     bool externalImpulses = false;

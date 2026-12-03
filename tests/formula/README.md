@@ -11,3 +11,11 @@ The plugin's Formula engine (`Source/formula/FormulaGen.cpp`) is the page's own 
 
 Results at trial 52: all 1,059 sounds (one slot each, Performance) and 300 randomised racks (1-4 slots in every mode, all auditions,
 waves, mix modes, time modes, directions, inversion, dry, psy pattern lock, note changes and resets) are bit-identical to Chrome.
+
+## host_test.cpp
+
+FormulaHost end to end, from the presets' own `formulaLab` (`host_labs.txt`, one per line): silent with no patch, BLEND/SOLO,
+follow A/B, BUS on (FX bus) and off (master), root keys, voice stealing, panic, switching off, a sample-rate change, CPU per voice.
+
+    g++ -std=c++17 -O2 -I Source tests/formula/host_test.cpp Source/formula/{jsrt,FormulaExpr,FormulaGen,FormulaHost}.cpp -o host_test
+    ./host_test tests/formula/host_labs.txt

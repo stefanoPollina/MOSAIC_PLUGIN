@@ -13,6 +13,7 @@ extern double flab_sampleRate, flab_currentTime;
 jsrt::V flab_newFunction (std::initializer_list<jsrt::V> args);
 void initGlobals();
 jsrt::V newLab();
+jsrt::V getGlobal (const std::string& name);   // the page's top-level functions and data, by name
 }
 
 inline bool jsrt_truthyN (double x) { return x != 0 && x == x; }

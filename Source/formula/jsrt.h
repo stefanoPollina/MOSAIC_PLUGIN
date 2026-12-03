@@ -53,10 +53,27 @@ struct Heap
 struct ObjH : Heap
 {
     std::vector<std::pair<int, V>> p;   // insertion order, like the page's objects
+    std::unique_ptr<std::unordered_map<int, uint32_t>> idx;   // large objects (a voice's state): key -> place in p
+    static constexpr size_t kIndexFrom = 12;
     ObjH() : Heap (Obj) {}
-    V* find (int key) { for (auto& e : p) if (e.first == key) return &e.second; return nullptr; }
+    V* find (int key)
+    {
+        if (idx) { auto it = idx->find (key); return it == idx->end() ? nullptr : &p[it->second].second; }
+        for (auto& e : p) if (e.first == key) return &e.second;
+        return nullptr;
+    }
     V get (int key) { auto* x = find (key); return x ? *x : V(); }
-    void set (int key, const V& v) { auto* x = find (key); if (x) *x = v; else p.emplace_back (key, v); }
+    void set (int key, const V& v)
+    {
+        if (auto* x = find (key)) { *x = v; return; }
+        p.emplace_back (key, v);
+        if (idx) (*idx)[key] = (uint32_t) (p.size() - 1);
+        else if (p.size() >= kIndexFrom)
+        {
+            idx = std::make_unique<std::unordered_map<int, uint32_t>>(); idx->reserve (32);
+            for (uint32_t i = 0; i < (uint32_t) p.size(); ++i) (*idx)[p[i].first] = i;
+        }
+    }
 };
 struct ArrH : Heap { std::vector<V> a; ArrH() : Heap (Arr) {} };
 struct F32H : Heap { std::vector<float> a; F32H() : Heap (F32) {} };

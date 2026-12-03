@@ -67,7 +67,8 @@ juce_add_binary_data(MosaicUI NAMESPACE BinaryData SOURCES ui/index.html ui/wtba
 target_sources(MOSAIC PRIVATE
     Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/BrowserHost.cpp
     Source/dsp/MosaicVoice.cpp Source/dsp/MosaicState.cpp Source/dsp/MosaicFx.cpp
-    Source/dsp/TableEngine.cpp Source/dsp/WtCore.cpp Source/dsp/PeriodicOsc.cpp)
+    Source/dsp/TableEngine.cpp Source/dsp/WtCore.cpp Source/dsp/PeriodicOsc.cpp
+    Source/formula/jsrt.cpp Source/formula/FormulaExpr.cpp Source/formula/FormulaGen.cpp Source/formula/FormulaHost.cpp)
 target_include_directories(MOSAIC PRIVATE Source)
 target_compile_definitions(MOSAIC PUBLIC
     JUCE_WEB_BROWSER=1
