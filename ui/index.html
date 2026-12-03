@@ -351,8 +351,14 @@
   /* ---------- SEQ FOLLOWS HOST: off = the DAW's play button leaves Mosaic's SEQ alone (for MIDI clips exported by BOUNCE) ---------- */
   let follow = true; try { follow = localStorage.getItem('mosaic-seq-follows-host') !== '0'; } catch (e) { /* no storage */ }
   MP.followHost = () => follow;
+  const followStart = Date.now();
   function addFollowButton() {
-    const bounce = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'BOUNCE');
+    // wait for the page to group the SEQ header (TRANSPORT / PATTERN / EXPORT / ... / VIEW): added before that, the button
+    // would be moved to the end of the header, and the page's VIEW group (STEPS / ARP) would lose its place
+    const grouped = document.querySelector('.page-seq .transport.grp');
+    if (!grouped && Date.now() - followStart < 15000) return false;
+    const scope = grouped || document;
+    const bounce = [...scope.querySelectorAll('button')].find((b) => b.textContent.trim() === 'BOUNCE');
     if (!bounce || document.getElementById('mp-follow')) return !!bounce;
     const b = document.createElement('button'); b.id = 'mp-follow'; b.type = 'button'; b.className = 'switch' + (follow ? ' on' : ''); b.textContent = 'FOLLOW HOST';
     b.title = 'On: pressing play in the DAW plays Mosaic\'s SEQ in time. Off: the DAW only plays what its MIDI clips send (use with BOUNCE MIDI clips).';
