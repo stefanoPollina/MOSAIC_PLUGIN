@@ -407,6 +407,7 @@ void MosaicProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
     juce::MemoryOutputStream s (dest, false);
     s.writeString ("MOSAIC1"); s.writeString (getUiState());
+    s.writeString (getViewState());   // added after the sound: earlier versions read the first two strings and ignore it
 }
 
 void MosaicProcessor::setStateInformation (const void* data, int size)
@@ -415,6 +416,7 @@ void MosaicProcessor::setStateInformation (const void* data, int size)
     if (s.readString() != "MOSAIC1") return;
     const auto json = s.readString();
     setUiState (json);
+    setViewState (s.isExhausted() ? juce::String() : s.readString());   // projects saved before the view was kept have none
     ++stateVersion;
     // the engines take the project's sound now, whether or not the window is open; an open window reloads its page with it
     juce::MessageManager::callAsync ([this, json] { applyFullState (json); const juce::SpinLock::ScopedLockType l (hostLock); if (host) host->restoreFromProcessor(); });

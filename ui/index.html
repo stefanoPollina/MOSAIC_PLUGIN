@@ -431,13 +431,83 @@
     flush(); J.emitEvent('pumped', { until: p.until });
   });
 
-  /* ---------- start audio without the START click ---------- */
+  /* ---------- start audio without the START click ----------
+     The plugin's sound is made in C++, so there is nothing for a click to unlock: the start screen never shows in the plugin.
+     A DAW often builds the window before it is shown, so the START button is not looked for by its visibility, and the
+     start is retried until the page says audio is on (and again whenever the window is shown or focused). */
+  { const st = document.createElement('style'); st.textContent = 'html.mosaic-plugin:not(.mosaic-start-failed) .overlay{display:none!important}';
+    (document.head || document.documentElement).appendChild(st); document.documentElement.classList.add('mosaic-plugin'); }
+  const started = () => { const o = document.querySelector('.overlay'); return !!(o && o.hidden && MP.engine && MP.engine.ready); };
+  let startTries = 0;
   const autoStart = () => {
-    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'START' && x.offsetParent !== null);
-    if (b) { b.click(); J.emitEvent('ready', {}); return; }
+    if (started()) { J.emitEvent('ready', {}); return; }
+    const b = [...document.querySelectorAll('.overlay button')].find((x) => x.textContent.trim() === 'START');
+    if (b) b.click();
+    // never leave the window without a way in: if the page has still not started after 8 s, its START button shows again
+    if (++startTries === 40) document.documentElement.classList.add('mosaic-start-failed');
     setTimeout(autoStart, 200);
   };
   window.addEventListener('load', () => { J.emitEvent('ready', {}); setTimeout(autoStart, 50); });
+  ['visibilitychange', 'focus', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => { if (!started()) autoStart(); }));
+
+  /* ---------- the window reopens where it was closed ----------
+     A DAW destroys the plugin window when it is closed, and with it the page; the sound is kept (the project's state), and
+     so is the view: the page, LAYER A / B, the keyboard octave, SEQ's STEPS / ARP and the scroll position are sent to the
+     plugin as they change, kept with the project, and put back when the window opens again (or the project reloads). */
+  if (!FXO) {
+    const VIEW_KEY = 'mosaic-plugin-view';
+    const readView = () => {
+      const scroller = document.querySelector('.page.on');
+      const seq = document.querySelector('.sq-switch button.on');
+      return { page: (document.querySelector('nav.tabs>button.on[data-page]') || {}).dataset?.page || null,
+        layer: (document.querySelector('[data-edit].on') || {}).dataset?.edit || null,
+        octave: parseInt(String((document.getElementById('octLabel') || {}).textContent || '').replace(/^C/, ''), 10) || null,
+        seq: seq ? seq.dataset.v : null,
+        scrollY: Math.round(window.scrollY || 0), pageScroll: scroller ? Math.round(scroller.scrollTop) : 0 };
+    };
+    let wanted = null;
+    try {
+      const reloaded = sessionStorage.getItem(VIEW_KEY); sessionStorage.removeItem(VIEW_KEY);
+      const init = window.__JUCE__.initialisationData || {}, saved = init.mosaicView && init.mosaicView[0];
+      const raw = reloaded || saved;
+      if (raw && raw.length > 2) wanted = JSON.parse(raw);
+    } catch (e) { wanted = null; }
+    // keep the window blank until the view is back, so the opening page does not flash first (never longer than 4 s)
+    if (wanted && wanted.page && wanted.page !== 'play') {
+      const st = document.createElement('style'); st.textContent = 'html.mosaic-view-restoring body{visibility:hidden!important}';
+      (document.head || document.documentElement).appendChild(st); document.documentElement.classList.add('mosaic-view-restoring');
+    }
+    const shown = () => document.documentElement.classList.remove('mosaic-view-restoring');
+    setTimeout(shown, 4000);
+    let last = '', restoring = !!wanted;
+    const send = () => { if (restoring) return; const v = JSON.stringify(readView()); if (v !== last) { last = v; J.emitEvent('view', { view: v }); } };
+    const restore = (tries) => {
+      const tab = wanted.page && document.querySelector('nav.tabs>button[data-page="' + wanted.page + '"]');
+      if ((!started() || (wanted.page && !tab)) && tries < 60) { setTimeout(() => restore(tries + 1), 100); return; }
+      try {
+        if (tab && !tab.classList.contains('on')) tab.click();
+        const lb = wanted.layer && document.querySelector('[data-edit="' + wanted.layer + '"]');
+        if (lb && !lb.classList.contains('on')) lb.click();
+        if (wanted.octave) {
+          const lab = document.getElementById('octLabel'), oct = lab && lab.parentElement;
+          const cur = () => parseInt(String(lab.textContent).replace(/^C/, ''), 10);
+          const [up, down] = oct ? oct.querySelectorAll('button') : [];
+          for (let k = 0; k < 8 && up && down && cur() !== wanted.octave; k++) (cur() < wanted.octave ? up : down).click();
+        }
+        const sb = wanted.seq && document.querySelector('.sq-switch button[data-v="' + wanted.seq + '"]');
+        if (sb && !sb.classList.contains('on')) sb.click();
+      } catch (e) { console.error(e); }
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        try { window.scrollTo(0, wanted.scrollY || 0); const p = document.querySelector('.page.on'); if (p) p.scrollTop = wanted.pageScroll || 0; } catch (e) { /* layout only */ }
+        restoring = false; shown(); send();
+      }));
+    };
+    window.addEventListener('load', () => { if (wanted) restore(0); else send(); });
+    setInterval(send, 500);
+    window.addEventListener('pagehide', () => { restoring = false; send(); });
+    // the project reloads the page (restore, above): the view stays as it is
+    J.addEventListener('restore', () => { try { sessionStorage.setItem(VIEW_KEY, JSON.stringify(readView())); } catch (e) { /* no storage */ } });
+  }
 })();
 
 </script><!--F{--><style id="mf-wait-css">html.mf-wait .plugin .pages,html.mf-wait .plugin .tabs{visibility:hidden}</style><script id="mf-wait">(function(){

@@ -65,6 +65,9 @@ public:
     void slotFromPage (int i, float v);                 // message thread: a hand edit in Mosaic, written to the host
     void setUiState (const juce::String& json);          // the full Mosaic state, saved with the project
     juce::String getUiState() const { const std::lock_guard<std::mutex> l (uiLock); return uiState; }
+    // what the window was showing (page, layer, octave, scroll): kept with the project so a reopened window comes back the same
+    void setViewState (const juce::String& json) { const std::lock_guard<std::mutex> l (uiLock); viewState = json; }
+    juce::String getViewState() const { const std::lock_guard<std::mutex> l (uiLock); return viewState; }
     std::atomic<int> stateVersion { 0 };                 // bumped when the host restores a project
     void setHost (BrowserHost* b) { const juce::SpinLock::ScopedLockType l (hostLock); host = b; }   // the editor's page, while the window is open
     void applyFullState (const juce::String& json);      // a whole Mosaic state (a saved project): the engines take it without the page
@@ -134,7 +137,7 @@ private:
     juce::AbstractFifo recFifo { 1 << 20 }; std::vector<float> recBuf;
     float recPeak = 0; double recSq = 0; int recN = 0; std::atomic<bool> recMeterFlag { false }; std::atomic<float> recMeterPeak { 0 }, recMeterRms { 0 };
 
-    mutable std::mutex uiLock; juce::String uiState;
+    mutable std::mutex uiLock; juce::String uiState, viewState;
     BrowserHost* host = nullptr; juce::SpinLock hostLock;
     std::array<SlotParam*, numSlots> slots {};
     void installState (const juce::var& m);
