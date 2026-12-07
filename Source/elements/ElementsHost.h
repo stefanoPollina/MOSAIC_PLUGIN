@@ -1,0 +1,36 @@
+#pragma once
+/* RESONANT ELEMENTS in the plugin: the page's Elements controller (elements-controller.js) around the engine (ElementsCore).
+   The page decides what is in effect (presets switch it on and off, SPACE writes Mosaic's FX) and sends it as elementsLab with
+   every state; the plugin's notes (host MIDI, the page's keys, SEQ and arp) play it as the page's hooks do, sample-accurately,
+   so Elements plays with the plugin window closed too. Output: BUS on into Mosaic's FX bus, off into Mosaic's master. */
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+#include "ElementsCore.h"
+
+namespace mosaic
+{
+class ElementsHost
+{
+public:
+    ElementsHost();
+    ~ElementsHost();
+    void prepare (double sampleRate);
+    void setPatch (const std::string& elementsLabJson);   // message thread: "" or null = off
+
+    // audio thread; time in seconds on the render clock (frame / sample rate)
+    void noteOn (uint32_t id, int note, double vel, int layer, double time);
+    void noteOff (uint32_t id, double time);
+    void sustain (bool on, double time);
+    void panic();
+    bool replaces() const { return solo.load(); }   // SOLO: Mosaic's own voices (and WAVE's and FORMULA's) do not start
+    int activeVoices() const { return voicesSounding.load(); }
+    // 128 frames from `frame`: adds Elements into bus (BUS on) or into dry (BUS off)
+    void process (float* busL, float* busR, float* dryL, float* dryR, long long frame);
+
+private:
+    struct Impl; std::unique_ptr<Impl> d;
+    std::atomic<bool> solo { false }; std::atomic<int> voicesSounding { 0 };
+};
+} // namespace mosaic

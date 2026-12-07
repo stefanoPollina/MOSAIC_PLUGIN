@@ -10,6 +10,7 @@
 #include "dsp/MosaicVoice.h"
 #include "dsp/TableEngine.h"
 #include "formula/FormulaHost.h"
+#include "elements/ElementsHost.h"
 
 class BrowserHost;
 
@@ -90,7 +91,7 @@ public:
 
 private:
     // ---- the engines (audio thread) ----
-    double sr = 48000; mosaic::VoiceEngine voice; mosaic::MosaicFx fx; mosaic::TableEngine table; mosaic::FormulaHost formula;
+    double sr = 48000; mosaic::VoiceEngine voice; mosaic::MosaicFx fx; mosaic::TableEngine table; mosaic::FormulaHost formula; mosaic::ElementsHost elements;
     std::shared_ptr<mosaic::wt::Bank> wtBank;
 
     // parsed state, handed from the message thread to the audio thread

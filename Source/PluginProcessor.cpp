@@ -73,6 +73,7 @@ void MosaicProcessor::prepareToPlay (double sampleRate, int)
     fx.externalImpulses = false;
     table.prepare (sr);
     formula.prepare (sr);
+    elements.prepare (sr);
     ringL.assign (1 << 16, 0.f); ringR.assign (1 << 16, 0.f);
     renderedFrames = 0; hostFrames = 0; ringRead = 0;
     setLatencySamples (128);
@@ -137,6 +138,8 @@ void MosaicProcessor::installState (const juce::var& m)
     // Formula: the patch's formulaLab, as the page saved it (none: Formula off)
     formula.setPatch (m["formulaLab"].isObject() ? juce::JSON::toString (m["formulaLab"], true).toStdString() : std::string(),
                       (double) m["bpm"] > 0 ? (double) m["bpm"] : 120.0, m["keyBase"].isVoid() ? 24 : (int) m["keyBase"], m["name"].toString().toStdString());
+    // Resonant Elements: the settings in effect, as the page's Elements decided them (none: off)
+    elements.setPatch (m["elementsLab"].isObject() ? juce::JSON::toString (m["elementsLab"], true).toStdString() : std::string());
     p->aOn = (bool) m["aOn"]; p->bOn = (bool) m["bOn"]; p->polyphony = juce::jmax (1, (int) m["polyphony"]); p->glide = (double) m["glide"];
     if (auto* old = pending.exchange (p))
     {
@@ -159,7 +162,7 @@ void MosaicProcessor::applyFullState (const juce::String& json)
     slim->setProperty ("bpm", bpm);
     const auto& L = s["layers"];
     m->setProperty ("type", "state"); m->setProperty ("slim", juce::var (slim.get())); m->setProperty ("fx", s["fx"]); m->setProperty ("master", s["master"]);
-    m->setProperty ("bpm", bpm); m->setProperty ("name", s["name"]); m->setProperty ("wtLab", s["wtLab"]); m->setProperty ("formulaLab", s["formulaLab"]);
+    m->setProperty ("bpm", bpm); m->setProperty ("name", s["name"]); m->setProperty ("wtLab", s["wtLab"]); m->setProperty ("formulaLab", s["formulaLab"]); m->setProperty ("elementsLab", s["elementsLab"]);
     if (s.hasProperty ("octave")) m->setProperty ("keyBase", 12 * ((int) s["octave"] + 1));
     m->setProperty ("aOn", ! (L["A"].isObject() && L["A"]["enabled"].isBool() && ! (bool) L["A"]["enabled"]));
     m->setProperty ("bOn", ! (L["B"].isObject() && L["B"]["enabled"].isBool() && ! (bool) L["B"]["enabled"]));
@@ -206,15 +209,18 @@ void MosaicProcessor::handle (const Msg& m, double now)
     {
         case Msg::On:
         {
-            if (! table.replaces() && ! formula.replaces()) { Event e; e.type = EvType::on; e.id = m.id; e.note = m.note; e.vel = m.vel; e.glide = m.glide; e.legato = m.legato; e.layer = m.layer; e.time = m.time; voice.post (e); }
-            if (! m.cancel) { table.noteOn (m.tableId, m.note, m.vel, m.layer ? "B" : "A", m.time, aOn, now); formula.noteOn (m.tableId, m.note, m.layer); }
+            // Elements SOLO: Mosaic's, WAVE's and Formula's note-ons are not passed on (the page's hooks: Elements wraps the others)
+            const bool elSolo = elements.replaces();
+            if (! elSolo && ! table.replaces() && ! formula.replaces()) { Event e; e.type = EvType::on; e.id = m.id; e.note = m.note; e.vel = m.vel; e.glide = m.glide; e.legato = m.legato; e.layer = m.layer; e.time = m.time; voice.post (e); }
+            if (! m.cancel && ! elSolo) { table.noteOn (m.tableId, m.note, m.vel, m.layer ? "B" : "A", m.time, aOn, now); formula.noteOn (m.tableId, m.note, m.layer); }
+            if (! m.cancel) elements.noteOn (m.tableId, m.note, m.vel, m.layer, m.time);
             break;
         }
-        case Msg::Off: { Event e; e.type = EvType::off; e.id = m.id; e.time = m.time; voice.post (e); table.noteOff (m.tableId, m.time, now); formula.noteOff (m.tableId); break; }
+        case Msg::Off: { Event e; e.type = EvType::off; e.id = m.id; e.time = m.time; voice.post (e); table.noteOff (m.tableId, m.time, now); formula.noteOff (m.tableId); elements.noteOff (m.tableId, m.time); break; }
         case Msg::Bend: { Event e; e.type = EvType::bend; e.value = m.value; e.time = m.time; voice.post (e); table.bend (m.value, bendRange, now); break; }
         case Msg::Mod: { Event e; e.type = EvType::mod; e.value = m.value; e.time = m.time; voice.post (e); break; }
-        case Msg::Sustain: { Event e; e.type = EvType::sustain; e.on = m.on; e.time = m.time; voice.post (e); table.sustain (m.on, now); break; }
-        case Msg::Panic: voice.panic(); table.panic (now); formula.panic(); break;
+        case Msg::Sustain: { Event e; e.type = EvType::sustain; e.on = m.on; e.time = m.time; voice.post (e); table.sustain (m.on, now); elements.sustain (m.on, m.time); break; }
+        case Msg::Panic: voice.panic(); table.panic (now); formula.panic(); elements.panic(); break;
         case Msg::Gate: fx.setGate (m.value, m.time, m.cancel); break;
         case Msg::Clock: voice.setClockAnchor (m.value); break;
         case Msg::RecStart: recBegin = (long long) m.time; recEnd = (long long) m.t2; recStarted = false; recActive = true; break;
@@ -284,6 +290,9 @@ void MosaicProcessor::renderQuantum()
     const bool formulaWasSolo = formula.replaces();
     formula.process (L, R, dL, dR);   // BUS on: into the FX with the rest; BUS off: dL/dR, added at Mosaic's master
     if (! formulaWasSolo && formula.replaces()) voice.panic();   // Formula SOLO: Mosaic's own voices fall silent
+    const bool elementsWasSolo = elements.replaces();
+    elements.process (L, R, dL, dR, frame);   // BUS on: into the FX; off: dL / dR, at Mosaic's master (as Formula)
+    if (! elementsWasSolo && elements.replaces()) { voice.panic(); table.panic (now); formula.panic(); }   // Elements SOLO: the others fall silent
     fx.masterAddL = dL; fx.masterAddR = dR;
     fx.process (L, R, 128, now);
     const size_t mask = ringL.size() - 1;
@@ -372,7 +381,7 @@ void MosaicProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     cpuLoad = (float) (0.9 * cpuLoad + 0.1 * (secs / (N / sr)));
     if (meterLock.try_lock())
     {
-        meterSnap.voices = voice.activeVoices() + table.activeVoices() + formula.activeVoices(); meterSnap.cpu = cpuLoad; voice.scopeCopy (meterSnap.scope.data());
+        meterSnap.voices = voice.activeVoices() + table.activeVoices() + formula.activeVoices() + elements.activeVoices(); meterSnap.cpu = cpuLoad; voice.scopeCopy (meterSnap.scope.data());
         meterLock.unlock();
     }
 }

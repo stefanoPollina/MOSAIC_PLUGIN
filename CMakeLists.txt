@@ -68,7 +68,8 @@ target_sources(MOSAIC PRIVATE
     Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/BrowserHost.cpp
     Source/dsp/MosaicVoice.cpp Source/dsp/MosaicState.cpp Source/dsp/MosaicFx.cpp
     Source/dsp/TableEngine.cpp Source/dsp/WtCore.cpp Source/dsp/PeriodicOsc.cpp
-    Source/formula/jsrt.cpp Source/formula/FormulaExpr.cpp Source/formula/FormulaGen.cpp Source/formula/FormulaHost.cpp)
+    Source/formula/jsrt.cpp Source/formula/FormulaExpr.cpp Source/formula/FormulaGen.cpp Source/formula/FormulaHost.cpp
+    Source/elements/ElementsCore.cpp Source/elements/ElementsHost.cpp)
 target_include_directories(MOSAIC PRIVATE Source)
 target_compile_definitions(MOSAIC PRIVATE _USE_MATH_DEFINES)   # M_PI and friends on MSVC (the Formula engine)
 target_compile_definitions(MOSAIC PUBLIC

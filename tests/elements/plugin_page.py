@@ -1,0 +1,22 @@
+import json, http.server, threading, functools, time
+from playwright.sync_api import sync_playwright
+import os; D=os.path.dirname(os.path.abspath(__file__)); h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=D); h.log_message = lambda *a: None
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 8851), h); threading.Thread(target=srv.serve_forever, daemon=True).start()
+FJ = open(D+'/fakejuce.js').read(); ok = lambda c: 'PASS' if c else 'FAIL'
+with sync_playwright() as p:
+    br = p.chromium.launch(); pg = br.new_page(viewport={'width': 1440, 'height': 900}); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e))); pg.add_init_script(FJ)
+    pg.goto('http://127.0.0.1:8851/new53.html'); time.sleep(6)
+    lab = lambda: pg.evaluate('() => (window.__OUT.lastState || {}).elementsLab')
+    print(ok(pg.evaluate("() => document.querySelector('.overlay').hidden")), 'plugin page started by itself (no START)')
+    pg.click('nav.tabs>button[data-page="elements"]'); time.sleep(0.8)
+    pg.select_option('.re-inst select', 'gong'); time.sleep(1.2)
+    pg.click('.re-chip >> nth=0'); time.sleep(1.5); L = lab()
+    print(ok(L and L['on'] and L['inst'] == 'gong' and L['mode'] == 'solo' and L['space'] == 'temple'), 'gong preset -> C++ gets elementsLab', {k: L[k] for k in ('on', 'inst', 'excite', 'mode', 'space')} if L else L)
+    fxw = pg.evaluate('() => (window.__OUT.lastState || {}).fx.reverbWet'); print(ok(fxw == 0.34), 'its SPACE reaches the plugin FX: reverbWet', fxw)
+    pg.evaluate("() => window.MosaicElements.bridge.load('Init')"); time.sleep(1.5); L = lab()
+    print(ok(L and not L['on']), 'Init -> Elements off in the plugin:', L and L['on'])
+    pg.click('.re-engine .re-row >> nth=0 >> button.switch >> nth=0'); time.sleep(1); pg.evaluate("() => window.MosaicElements.bridge.load('Acid Line')"); time.sleep(1.5); L = lab()
+    ui = json.loads(pg.evaluate('() => window.__OUT.ui'))
+    print(ok(L and L['on'] and ui.get('elementsLab', {}).get('on')), 'on by hand, then Acid Line: still on, and in the project state:', L and L['on'], ui.get('elementsLab', {}).get('on'))
+    print('page errors:', errs); br.close()

@@ -288,11 +288,14 @@
         if (!s) return; this.state = s;
         if (FXO && s.fx) { if (!MP.lfoCfg) MP.lfoCfg = lfoDefaults(); s.fx.lfo = MP.lfoCfg; }
         try { if (window.MosaicWT) window.MosaicWT.hooks.state(this, s); } catch (e) { /* the TABLE editor only */ }
+        // Resonant Elements decides what is in effect (presets switch it on / off, SPACE, an instrument's starting settings)
+        try { if (window.MosaicElements) window.MosaicElements.applyState(this, s); } catch (e) { console.error(e); }
         if (!this.ready) return;
         this.watchOctave();
         const L = s.layers || {};
         send({ type: 'state', slim: this.slimState(s), fx: s.fx || {}, master: s.master, bpm: (s.seq && s.seq.bpm) || 120, name: s.name || '', wtLab: s.wtLab || null,
           formulaLab: s.formulaLab || null, keyBase: keyBaseNow(),
+          elementsLab: window.MosaicElements ? Object.assign({}, window.MosaicElements.S) : (s.elementsLab || null),
           aOn: !(L.A && L.A.enabled === false), bOn: !(L.B && L.B.enabled === false), polyphony: s.polyphony || 8, glide: s.glide || 0 });
         J.emitEvent('ui', { state: JSON.stringify(s) });
         slotsOut();
