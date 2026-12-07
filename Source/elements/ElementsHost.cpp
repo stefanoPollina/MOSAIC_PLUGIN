@@ -23,8 +23,13 @@ Lab parseLab (const std::string& s)
     L.soloMode = v["mode"].strOr ("solo") != "blend";
     L.bus = ! (v["bus"].type == json::Value::Bool && ! v["bus"].b);
     const int i = instrumentIndex (v["inst"].strOr ("bowl")); L.p.inst = i < 0 ? 0 : i;
-    const auto e = v["excite"].strOr ("strike"); L.p.excite = e == "rub" ? 1 : e == "breathe" ? 2 : 0;
-    L.p.force = num ("force", 0.45, 0, 1); L.p.size = num ("size", 0.5, 0, 1); L.p.material = num ("material", 0.7, 0, 1); L.p.decay = num ("decay", 0.6, 0, 1);
+    const auto e = v["excite"].strOr ("strike");
+    L.p.excite = e == "flam" ? Flam : e == "roll" ? Roll : e == "rub" ? Rub : e == "scrape" ? Scrape : e == "breathe" ? Breathe : Strike;
+    const auto m = v["mallet"].strOr ("auto");
+    L.p.mallet = m == "felt" ? 1 : m == "rubber" ? 2 : m == "wood" ? 3 : m == "hand" ? 4 : m == "finger" ? 5 : 0;
+    L.p.force = num ("force", 0.45, 0, 1); L.p.rate = num ("rate", 0.5, 0, 1); L.p.octave = (int) std::floor (num ("octave", 0, -3, 2) + 0.5);
+    L.p.size = num ("size", 0.5, 0, 1); L.p.material = num ("material", 0.7, 0, 1); L.p.decay = num ("decay", 0.6, 0, 1);
+    L.p.position = num ("position", 0.5, 0, 1); L.p.damp = num ("damp", 0, 0, 1); L.p.beat = num ("beat", 0.5, 0, 1); L.p.water = num ("water", 0, 0, 1);
     L.p.level = num ("level", 0.8, 0, 1.5); L.p.voices = (int) std::max (1.0, std::min (8.0, std::floor (num ("voices", 6, 1, 8) + 0.5)));
     return L;
 }

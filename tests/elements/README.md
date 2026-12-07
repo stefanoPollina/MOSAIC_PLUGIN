@@ -5,16 +5,17 @@ The plugin's Elements engine (`Source/elements/ElementsCore.cpp`) is the page's 
 
     node tools/elements_tables.js tools/elements-dsp.js Source/elements/ElementsTables.h
 
-1. `python3 make_cases.py > cases.json` : 94 cases (every instrument x excite; chords with voice stealing; every control at both
-   extremes; 40 random sets)
+1. `python3 make_cases.py > cases.json` : 157 cases (every instrument x the six excites; mallets; chords with voice stealing; every
+   control at both extremes; every body control moved on a ringing note; 40 random sets, some with knobs moved while sounding)
 2. `node render_js.js cases.json js/` (the page's engine) and `render_elements cases.json c/` (the C++), then `python3 compare.py cases.json js c`
 
     g++ -std=c++17 -O2 -I Source tests/elements/render_elements.cpp Source/elements/ElementsCore.cpp -o render_elements
 
-Result: 59 of 94 bit-identical, worst difference 6e-8 (-144 dB; std::pow / exp / cos against V8's, at note-on only).
+Result: 103 of 157 bit-identical, worst difference 2.2e-8 (-153 dB; std::pow / exp / cos against V8's, when notes start or knobs move).
 
 `host_test.cpp`: ElementsHost as the processor drives it: silent with no patch, SOLO, BUS to the FX bus or the master,
-A+B plays a key once, FOLLOW B ignores layer A, switching off fades then stops, 44.1 kHz, CPU (6 voices: about 2-3 % of one core).
+A+B plays a key once, FOLLOW B ignores layer A, switching off fades then stops, 44.1 kHz, a knob moved on a ringing note (OCTAVE -1
+takes it from 523 to 262 Hz), CPU (6 voices: about 1.5-3.5 % of one core).
 
     g++ -std=c++17 -O2 -I Source tests/elements/host_test.cpp Source/elements/{ElementsHost,ElementsCore}.cpp -o host_test && ./host_test
 

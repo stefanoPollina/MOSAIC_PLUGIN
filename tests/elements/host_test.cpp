@@ -13,7 +13,8 @@ struct Run { double bus = 0, dry = 0; };
 static std::string lab (const char* extra)
 {
     std::vector<std::pair<std::string, std::string>> kv = { { "on", "true" }, { "follow", "\"AB\"" }, { "mode", "\"solo\"" }, { "bus", "true" }, { "voices", "6" }, { "level", "0.8" },
-        { "inst", "\"bowl\"" }, { "excite", "\"strike\"" }, { "force", "0.5" }, { "size", "0.5" }, { "material", "0.6" }, { "decay", "0.5" } };
+        { "inst", "\"bowl\"" }, { "excite", "\"strike\"" }, { "mallet", "\"auto\"" }, { "force", "0.5" }, { "rate", "0.5" }, { "octave", "0" },
+        { "size", "0.5" }, { "material", "0.6" }, { "decay", "0.5" }, { "position", "0.5" }, { "damp", "0" }, { "beat", "0.5" }, { "water", "0" } };
     std::string e = extra; size_t i = 0;
     while ((i = e.find ("\"", i)) != std::string::npos)
     {
@@ -66,5 +67,19 @@ int main()
     ElementsHost o; o.prepare (sr); o.setPatch (lab (",\"inst\":\"oceandrum\",\"excite\":\"rub\",\"voices\":6")); long long fo = 0;
     const auto t1 = std::chrono::steady_clock::now(); play (o, sr, 4, fo, six); const double s2 = std::chrono::duration<double> (std::chrono::steady_clock::now() - t1).count();
     std::printf ("info  6 ocean drum voices (rub, the heaviest): %.1f %% of one core\n", 100 * s2 / 4);
+    // a knob moved while a note rings (SEQ automation sends a new state): the ringing note follows (OCTAVE -1 halves its pitch)
+    {
+        ElementsHost k; k.prepare (sr); k.setPatch (lab (",\"decay\":0.9")); long long fk = 0; float a[128] {}, b[128] {}, c[128] {}, d2[128] {};
+        k.process (a, b, c, d2, fk); fk += 128; k.noteOn (9, 48, 100, 0, fk / sr);
+        // energy at a frequency over the next `quanta` blocks (Goertzel)
+        auto at = [&] (int quanta, double f1, double f2, double& e1, double& e2) { double c1 = 2 * std::cos (2 * 3.141592653589793 * f1 / sr), c2 = 2 * std::cos (2 * 3.141592653589793 * f2 / sr), a1 = 0, b1 = 0, a2 = 0, b2 = 0;
+            for (int q = 0; q < quanta; ++q) { float x[128] {}, y[128] {}, u[128] {}, w[128] {}; k.process (x, y, u, w, fk); fk += 128;
+                for (int i = 0; i < 128; ++i) { double t = x[i] + c1 * a1 - b1; b1 = a1; a1 = t; t = x[i] + c2 * a2 - b2; b2 = a2; a2 = t; } }
+            e1 = a1 * a1 + b1 * b1 - c1 * a1 * b1; e2 = a2 * a2 + b2 * b2 - c2 * a2 * b2; };
+        double hi1, lo1, hi2, lo2; at (40, 523.25, 261.63, hi1, lo1); at (375, 523.25, 261.63, hi1, lo1);
+        k.setPatch (lab (",\"decay\":0.9,\"octave\":-1")); at (40, 523.25, 261.63, hi2, lo2); at (375, 523.25, 261.63, hi2, lo2);
+        check (hi1 > lo1 * 100 && lo2 > hi2 * 100, "a knob moved on a ringing note (OCTAVE -1): the note itself drops from 523 to 262 Hz");
+        std::printf ("info  before: 523 Hz %.3g, 262 Hz %.3g; after: 523 Hz %.3g, 262 Hz %.3g\n", hi1, lo1, hi2, lo2);
+    }
     std::printf ("%s\n", fails ? "SOME CHECKS FAILED" : "all checks pass"); return fails ? 1 : 0;
 }

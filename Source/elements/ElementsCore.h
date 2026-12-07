@@ -9,7 +9,13 @@
 
 namespace mosaic::elements
 {
-struct Params { int inst = 0; int excite = 0; double force = 0.45, size = 0.5, material = 0.7, decay = 0.6, level = 0.8; int voices = 6; };   // excite: 0 strike, 1 rub, 2 breathe
+enum ExciteMode { Strike = 0, Flam, Roll, Rub, Scrape, Breathe };
+// mallet: 0 auto (the instrument's own), 1 felt, 2 rubber, 3 wood, 4 hand, 5 finger
+struct Params
+{
+    int inst = 0, excite = Strike, mallet = 0; double force = 0.45, rate = 0.5; int octave = 0;
+    double size = 0.5, material = 0.7, decay = 0.6, position = 0.5, damp = 0, beat = 0.5, water = 0, level = 0.8; int voices = 6;
+};
 int instrumentIndex (const std::string& id);   // -1 if unknown
 
 class Core
@@ -17,7 +23,7 @@ class Core
 public:
     static constexpr int MAXM = 64, MAXG = 16, NV = 10;
     Core (double sampleRate, uint32_t seed);
-    void setParams (const Params& p) { P = p; }
+    void setParams (const Params& p);   // the knobs that act on sounding notes re-tune them (at the next render)
     const Params& params() const { return P; }
     void noteOn (uint64_t id, int note, double vel);
     void noteOff (uint64_t id);
@@ -29,24 +35,30 @@ public:
 private:
     struct Voice
     {
-        std::array<double, MAXM> re {}, im {}, c {}, s {}, R {}, w {}, gi {}, gn {}, gb {}, pl {}, pr {}; std::array<int, MAXM> grp {};
+        std::array<double, MAXM> re {}, im {}, c {}, s {}, R {}, w {}, gi {}, gn {}, gb {}, pl {}, pr {}; std::array<int, MAXM> grp {}, mk {}, md {};
         std::array<double, MAXG> gimp {}, glp {}, ga {}, gx {};
         int n = 0, ng = 0; bool active = false; double fade = 0, gainNow = 1;
         uint64_t id = 0; int note = 0; long long age = 0; bool held = false, sustained = false; int inst = 0, excite = 0;
-        uint32_t vrng = 0; double amp = 0;
+        uint32_t vrng = 0; double amp = 0, force0 = 0.5; long long ver = -1;
+        double liveF = 1, scrRate = 0, ssc = 1, sss = 0; int rollIv = 1; bool wMoved = false;
         int pulseN = 0, pulseI = 0, pulse2 = -1; double pulseAmp = 0, pc = 1, ps = 0, pxr = 1, pxi = 0, pulse2Amp = 0, strikeNoise = 0;
-        bool noiseOn = false; double nTarget = 0, nAtk = 0, nRel = 0, nlpA = 0, nGain = 0, rotDepth = 0, rc = 1, rs = 0, air = 0;
+        bool roll = false; int rollT = 0, rollAlt = 0; double rollEnv = 1;
+        bool noiseOn = false; double nTarget = 0, nAtk = 0, nRel = 0, nlpA = 0, nGain = 0, rotDepth = 0, rc = 1, rs = 0, air = 0, scrAmp = 0;
         double nlp = 0, nenv = 0, phc = 1, phs = 0, lfc = 1, lfs = 0, hlp1 = 0, hlp2 = 0, slp = 0;
+        double wc1 = 1, ws1 = 0, wc2 = 1, ws2 = 0, slosh = 0, sloshDec = 0, scc = 1, scs = 0; int wCount = 0;
         double b1 = 0, b2 = 0, bd1 = 0, bd2 = 0, bAmp = 0;
-        double gl = 0, glDec = 0; int glN = 0, glCount = 0;
-        double slap = 0, slapDec = 0, slapA = 0;
-        bool part = false, pAll = false, pFirst = false; double pRate = 0, pBody = 0, pAmp = 0, hiss = 0, hA1 = 0, hA2 = 0, flutter = 0; int pMode = 0;
+        double gl = 0, glAmt = 0, glDec = 0; int glN = 0;
+        double slap = 0, slap0 = 0, slapDec = 0, slapA = 0;
+        bool part = false, pAll = false, pFirst = false; double pRate = 0, pBody = 0, pAmp = 0, hiss = 0, hA1 = 0, hA2 = 0, hOpen = 0, flutter = 0, rumble = 0, cluster = 0;
+        int pMode = 0, clN = 0, clT = 0;   // pMode: 0 strike, 1 rub, 2 breathe, 3 roll
         double g1 = 0, g2 = 0, gd1 = 0, gd2 = 0, gNorm = 0, lc = 1, ls = 0;
     };
-    double sr; uint32_t rng; Params P; std::array<Voice, NV> voices; long long ageCount = 0; bool sustainOn = false;
-    double nextRand();
+    double sr; uint32_t rng; Params P; std::array<Voice, NV> voices; long long ageCount = 0, ver = 0; bool sustainOn = false;
+    double w1c, w1s, w2c, w2s;
     Voice* alloc();
-    void release (Voice& v) { v.held = false; v.sustained = false; v.nTarget = 0; }
+    double noteHz (const Instrument& I, int note) const;
+    void tune (Voice& v);
+    void release (Voice& v);
     void renderVoice (Voice& v, float* L, float* R, int off, int n);
 };
 } // namespace mosaic::elements

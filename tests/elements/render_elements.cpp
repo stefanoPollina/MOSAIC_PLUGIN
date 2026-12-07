@@ -14,19 +14,35 @@ int main (int argc, char** argv)
     for (size_t c = 0; c < cases.size(); ++c)
     {
         const auto& C = cases[c]; const auto& p = C["params"]; const double SR = 48000;
-        elements::Params P; P.inst = elements::instrumentIndex (p["inst"].str); P.excite = p["excite"].str == "rub" ? 1 : p["excite"].str == "breathe" ? 2 : 0;
-        P.force = p["force"].num; P.size = p["size"].num; P.material = p["material"].num; P.decay = p["decay"].num; P.level = p["level"].num; P.voices = (int) p["voices"].num;
+        auto apply = [] (elements::Params P, const json::Value& p)
+        {
+            auto d = [&] (const char* k, double& x) { if (p[k].type == json::Value::Number) x = p[k].num; };
+            if (p["inst"].type == json::Value::String) P.inst = elements::instrumentIndex (p["inst"].str);
+            const std::string e = p["excite"].str, m = p["mallet"].str;
+            if (! e.empty()) P.excite = e == "flam" ? 1 : e == "roll" ? 2 : e == "rub" ? 3 : e == "scrape" ? 4 : e == "breathe" ? 5 : 0;
+            if (! m.empty()) P.mallet = m == "felt" ? 1 : m == "rubber" ? 2 : m == "wood" ? 3 : m == "hand" ? 4 : m == "finger" ? 5 : 0;
+            d ("force", P.force); d ("rate", P.rate); d ("size", P.size); d ("material", P.material); d ("decay", P.decay); d ("position", P.position);
+            d ("damp", P.damp); d ("beat", P.beat); d ("water", P.water); d ("level", P.level);
+            if (p["octave"].type == json::Value::Number) P.octave = (int) p["octave"].num;
+            if (p["voices"].type == json::Value::Number) P.voices = (int) p["voices"].num;
+            return P;
+        };
+        elements::Params P = apply (elements::Params(), p);
         elements::Core core (SR, 0x5eed1234u); core.setParams (P);
         const int N = (int) std::lround (C["secs"].num * SR); std::vector<float> L ((size_t) N), R ((size_t) N);
-        struct E { long long f; bool on; uint64_t id; int note; double vel; }; std::vector<E> ev;
-        for (const auto& e : C["events"].arr) { std::hash<std::string> h; ev.push_back ({ (long long) std::floor (e[0].num * SR + 0.5), e[1].str == "on", h (e[2].str), (int) e[3].num, e[4].num }); }
+        struct E { long long f; int type; uint64_t id; int note; double vel; json::Value p; }; std::vector<E> ev;   // type 0 on, 1 off, 2 params
+        for (const auto& e : C["events"].arr)
+        {
+            std::hash<std::string> h; const int t = e[1].str == "on" ? 0 : e[1].str == "params" ? 2 : 1;
+            ev.push_back ({ (long long) std::floor (e[0].num * SR + 0.5), t, t == 2 ? 0 : h (e[2].str), (int) e[3].num, e[4].num, t == 2 ? e[2] : json::Value() });
+        }
         size_t q = 0;
         for (int f0 = 0; f0 < N; f0 += 128)
         {
             int pos = 0; const int n = std::min (128, N - f0);
             while (q < ev.size()) { const long long at = ev[q].f - f0; if (at >= n) break; const int k = (int) std::max<long long> (pos, at);
                 if (k > pos) { core.render (L.data() + f0, R.data() + f0, pos, k - pos); pos = k; }
-                if (ev[q].on) core.noteOn (ev[q].id, ev[q].note, ev[q].vel); else core.noteOff (ev[q].id); ++q; }
+                if (ev[q].type == 0) core.noteOn (ev[q].id, ev[q].note, ev[q].vel); else if (ev[q].type == 2) { P = apply (P, ev[q].p); core.setParams (P); } else core.noteOff (ev[q].id); ++q; }
             if (pos < n && core.activeVoices() > 0) core.render (L.data() + f0, R.data() + f0, pos, n - pos);
         }
         std::vector<float> o; o.insert (o.end(), L.begin(), L.end()); o.insert (o.end(), R.begin(), R.end());
