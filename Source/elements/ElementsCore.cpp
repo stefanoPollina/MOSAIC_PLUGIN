@@ -18,6 +18,18 @@ inline double soft (double x) { const double a = x < 0 ? -x : x; if (a <= 0.7) r
 constexpr double MALLETS[6][3] = { { 0, 0, 0 }, { 1.7, 0.02, -0.25 }, { 1.15, 0.03, -0.08 }, { 0.45, 0.14, 0.3 }, { 1.35, 0.18, -0.12 }, { 0.75, 0.08, 0.05 } };
 }
 
+int holdAuto (int inst)
+{
+    const auto& id = instruments()[(size_t) inst].id;
+    if (id == "bowl" || id == "oceandrum" || id == "rainstick" || id == "chimes") return Rub;
+    if (id == "gong" || id == "framedrum" || id == "handpan") return Roll;
+    return -1;
+}
+constexpr double HOLD_T = 0.5, REPEAT_T = 0.2;
+
+void Core::setPressure (double press) { pm = 1 + 1.5 * clampd (press, 0, 1); }
+void Core::setBend (double bend) { const double b = clampd (bend, -1, 1); if (b != bendPos) { bendPos = b; ++ver; } }
+
 int instrumentIndex (const std::string& id)
 {
     const auto& t = instruments();
@@ -66,7 +78,7 @@ void Core::tune (Voice& v)
     const double split = P.beat <= 0.5 ? P.beat * 2 : 1 + (P.beat - 0.5) * 6;
     const double damp = v.held || v.sustained ? 1.0 : 1 - 0.97 * P.damp;
     const int ex = v.excite; const Excite* X = ex == Rub || ex == Scrape ? &I.rub : ex == Breathe ? &I.breathe : nullptr;
-    const double pos = P.position; const bool membrane = I.core == 1;
+    const double pos = clampd (P.position + 0.5 * bendPos, 0, 1); const bool membrane = I.core == 1;
     for (int n = 0; n < v.n; ++n)
     {
         const auto& g = I.groups[(size_t) v.grp[n]]; const int k = v.mk[n]; const auto& m = g.modes[(size_t) k]; const int d = v.md[n];
@@ -100,6 +112,7 @@ void Core::noteOn (uint64_t id, int note, double vel)
     const bool fresh = ! vp;
     if (fresh) vp = alloc();
     Voice& v = *vp;
+    const double since = fresh ? 1e12 : (double) (t - v.onT); v.onT = t;
     v.id = id; v.note = note; v.age = ++ageCount; v.held = true; v.sustained = false; v.inst = P.inst; v.excite = P.excite;
     v.vrng = rngStep (rng ^ (uint32_t) ((uint32_t) (note + 1) * 0x9e3779b1u)); rng = rngStep (rng);
     const double force = P.force; const double* mal = MALLETS[P.mallet == 0 ? I.mallet : P.mallet];
@@ -147,16 +160,7 @@ void Core::noteOn (uint64_t id, int note, double vel)
     else { v.pulse2 = I.hasDouble && struck ? (int) jsRound (I.double0 * sr) : -1; v.pulse2Amp = I.hasDouble ? I.double1 : 0; }
     v.roll = ex == Roll; v.rollT = v.rollIv; v.rollAlt = 0; v.rollEnv = 1;
     v.noiseOn = X && ! isPart; v.nTarget = v.noiseOn ? 1 : 0;
-    if (X && ! isPart)
-    {
-        v.nAtk = 1 - std::exp (-1 / ((ex == Scrape ? 0.12 : X->attack) * sr)); v.nRel = 1 - std::exp (-1 / (X->release * sr));
-        v.nlpA = 1 - std::exp (-TAU * (ex == Scrape ? 6000 : X->lp) * (0.6 + 0.8 * P.material) / sr);
-        v.nGain = amp * X->gain * (0.4 + 0.6 * force) * (ex == Scrape ? 0.35 * I.scrapeGain : 1.0);
-        const double rot = ex == Rub ? X->rot : ex == Scrape ? 0.0 : 1 / X->period;
-        v.rotDepth = ex == Rub ? X->rotDepth : ex == Scrape ? 0.0 : X->depth; v.rc = std::cos (TAU * rot / sr); v.rs = std::sin (TAU * rot / sr);
-        v.air = ex == Breathe ? (has (X->air) ? X->air : 0) * amp : 0;
-        v.scrAmp = ex == Scrape ? amp * 0.06 * I.scrapeGain : 0;
-    }
+    if (X && ! isPart) excNoise (v, ex);
     else { v.nGain = 0; v.rotDepth = 0; v.rc = 1; v.rs = 0; v.air = 0; v.scrAmp = 0; }
     if (I.hasBloom && struck)
     {
@@ -198,9 +202,47 @@ void Core::noteOn (uint64_t id, int note, double vel)
         v.lc = std::cos (TAU * 0.37 / sr); v.ls = std::sin (TAU * 0.37 / sr);
     }
     else v.part = false;
+    v.holdLeft = 0; v.holdG = P.hold == -2 ? holdAuto (P.inst) : P.hold;
+    if (struck && ex != Roll)
+    {
+        if (P.repeat && since < REPEAT_T * sr) beginGesture (v, Roll);
+        else if (v.holdG != -1) v.holdLeft = (int) jsRound (HOLD_T * sr);
+    }
 }
 
-void Core::release (Voice& v) { v.held = false; v.sustained = false; v.nTarget = 0; v.roll = false; if (P.damp > 0) tune (v); }
+void Core::excNoise (Voice& v, int ex)
+{
+    const auto& I = instruments()[(size_t) v.inst]; const double amp = v.amp, force = v.force0;
+    const Excite* X = ex == Breathe ? &I.breathe : &I.rub;
+    v.nAtk = 1 - std::exp (-1 / ((ex == Scrape ? 0.12 : X->attack) * sr)); v.nRel = 1 - std::exp (-1 / (X->release * sr));
+    v.nlpA = 1 - std::exp (-TAU * (ex == Scrape ? 6000 : X->lp) * (0.6 + 0.8 * P.material) / sr);
+    v.nGain = amp * X->gain * (0.4 + 0.6 * force) * (ex == Scrape ? 0.35 * I.scrapeGain : 1.0);
+    const double rot = ex == Rub ? X->rot : ex == Scrape ? 0.0 : 1 / X->period;
+    v.rotDepth = ex == Rub ? X->rotDepth : ex == Scrape ? 0.0 : X->depth; v.rc = std::cos (TAU * rot / sr); v.rs = std::sin (TAU * rot / sr);
+    v.air = ex == Breathe ? (has (X->air) ? X->air : 0) * amp : 0;
+    v.scrAmp = ex == Scrape ? amp * 0.06 * I.scrapeGain : 0;
+}
+
+void Core::beginGesture (Voice& v, int g)
+{
+    const auto& I = instruments()[(size_t) v.inst];
+    if (v.part)
+    {
+        const Excite& X2 = g == Breathe ? I.breathe : I.rub; const double sz = std::pow (2.0, (P.size - 0.5) * 1.2);
+        const double xg = orOne (X2.gain) * (g == Scrape ? I.scrapeGain : 1.0);
+        v.pAmp *= xg; v.hiss *= xg; v.rumble *= xg;
+        v.g1 = 0; v.g2 = 0; v.nTarget = 1; v.nAtk = 1 - std::exp (-1 / (X2.attack * sr)); v.nRel = 1 - std::exp (-1 / (X2.release * sr));
+        const double per = g == Breathe ? I.breathe.period * sz : 1 / 0.9;
+        v.rc = std::cos (TAU / (per * sr)); v.rs = std::sin (TAU / (per * sr));
+        v.pMode = g == Roll ? 3 : g == Breathe ? 2 : 1; v.rollEnv = 1;
+        v.flutter = g == Scrape ? 0.9 : I.pFlutter; v.pFirst = false;
+        if (g != Roll) v.excite = g;
+    }
+    else if (g == Roll) { v.roll = true; v.rollT = v.rollIv; v.rollEnv = 1; }
+    else { v.excite = g; tune (v); excNoise (v, g); v.noiseOn = true; v.nTarget = 1; }
+}
+
+void Core::release (Voice& v) { v.held = false; v.sustained = false; v.nTarget = 0; v.roll = false; v.holdLeft = 0; if (P.damp > 0) tune (v); }
 void Core::noteOff (uint64_t id)
 {
     for (auto& v : voices) if (v.active && v.id == id && v.held) { if (sustainOn) v.sustained = true; else release (v); }
@@ -218,6 +260,7 @@ void Core::render (float* L, float* R, int off, int n)
     for (auto& v : voices) if (v.active) { if (v.ver != ver) tune (v); renderVoice (v, L, R, off, n); }
     const double g = P.level;
     for (int i = off; i < off + n; ++i) { L[i] = (float) soft ((double) L[i] * g); R[i] = (float) soft ((double) R[i] * g); }
+    t += n;
 }
 
 void Core::renderVoice (Voice& v, float* L, float* R, int off, int n)
@@ -225,10 +268,11 @@ void Core::renderVoice (Voice& v, float* L, float* R, int off, int n)
     const int N = v.n, G = v.ng;
     auto &re = v.re, &im = v.im, &c = v.c, &s = v.s, &gi = v.gi, &gn = v.gn, &gb = v.gb, &pl = v.pl, &pr = v.pr;
     auto& grp = v.grp; auto &gimp = v.gimp, &glp = v.glp, &ga = v.ga, &gx = v.gx;
-    const double water = P.water, fl = v.liveF;
+    const double water = P.water, fl = v.liveF * pm;
     uint32_t r32 = v.vrng; double energy = 0; bool busy = false;
     for (int i = 0; i < n; ++i)
     {
+        if (v.holdLeft > 0 && --v.holdLeft == 0 && v.held) beginGesture (v, v.holdG);
         if (v.glN > 0 || water > 0 || v.wMoved)
         {
             if (v.wCount == 0)

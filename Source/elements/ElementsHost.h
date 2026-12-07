@@ -23,6 +23,10 @@ public:
     void noteOn (uint32_t id, int note, double vel, int layer, double time);
     void noteOff (uint32_t id, double time);
     void sustain (bool on, double time);
+    // expressive play: the mod wheel and aftertouch (pressure: the larger of the two) and pitch bend (POSITION)
+    void modWheel (double v, double time);
+    void aftertouch (double v, double time);
+    void bend (double v, double time);
     void panic();
     bool replaces() const { return solo.load(); }   // SOLO: Mosaic's own voices (and WAVE's and FORMULA's) do not start
     int activeVoices() const { return voicesSounding.load(); }

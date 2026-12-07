@@ -217,8 +217,8 @@ void MosaicProcessor::handle (const Msg& m, double now)
             break;
         }
         case Msg::Off: { Event e; e.type = EvType::off; e.id = m.id; e.time = m.time; voice.post (e); table.noteOff (m.tableId, m.time, now); formula.noteOff (m.tableId); elements.noteOff (m.tableId, m.time); break; }
-        case Msg::Bend: { Event e; e.type = EvType::bend; e.value = m.value; e.time = m.time; voice.post (e); table.bend (m.value, bendRange, now); break; }
-        case Msg::Mod: { Event e; e.type = EvType::mod; e.value = m.value; e.time = m.time; voice.post (e); break; }
+        case Msg::Bend: { Event e; e.type = EvType::bend; e.value = m.value; e.time = m.time; voice.post (e); table.bend (m.value, bendRange, now); elements.bend (m.value, m.time); break; }
+        case Msg::Mod: { Event e; e.type = EvType::mod; e.value = m.value; e.time = m.time; voice.post (e); elements.modWheel (m.value, m.time); break; }
         case Msg::Sustain: { Event e; e.type = EvType::sustain; e.on = m.on; e.time = m.time; voice.post (e); table.sustain (m.on, now); elements.sustain (m.on, m.time); break; }
         case Msg::Panic: voice.panic(); table.panic (now); formula.panic(); elements.panic(); break;
         case Msg::Gate: fx.setGate (m.value, m.time, m.cancel); break;
@@ -359,6 +359,8 @@ void MosaicProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         else if (msg.isNoteOff()) midiNoteOff (msg.getNoteNumber(), t);
         else if (msg.isPitchWheel()) { Msg m; m.kind = Msg::Bend; m.value = (msg.getPitchWheelValue() - 8192) / 8192.0; m.time = t; handle (m, t); }
         else if (msg.isControllerOfType (1)) { Msg m; m.kind = Msg::Mod; m.value = msg.getControllerValue() / 127.0; m.time = t; handle (m, t); }
+        else if (msg.isChannelPressure()) elements.aftertouch (msg.getChannelPressureValue() / 127.0, t);   // pressure on Elements' held gestures
+        else if (msg.isAftertouch()) elements.aftertouch (msg.getAfterTouchValue() / 127.0, t);
         else if (msg.isControllerOfType (64)) { Msg m; m.kind = Msg::Sustain; m.on = msg.getControllerValue() >= 64; m.time = t; handle (m, t); }
         else if (msg.isAllNotesOff() || msg.isAllSoundOff()) { for (int n = 0; n < 128; ++n) while (downCount[(size_t) n] > 0) midiNoteOff (n, t); }
     }

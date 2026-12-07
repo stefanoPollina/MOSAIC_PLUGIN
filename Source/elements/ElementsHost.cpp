@@ -30,6 +30,9 @@ Lab parseLab (const std::string& s)
     L.p.force = num ("force", 0.45, 0, 1); L.p.rate = num ("rate", 0.5, 0, 1); L.p.octave = (int) std::floor (num ("octave", 0, -3, 2) + 0.5);
     L.p.size = num ("size", 0.5, 0, 1); L.p.material = num ("material", 0.7, 0, 1); L.p.decay = num ("decay", 0.6, 0, 1);
     L.p.position = num ("position", 0.5, 0, 1); L.p.damp = num ("damp", 0, 0, 1); L.p.beat = num ("beat", 0.5, 0, 1); L.p.water = num ("water", 0, 0, 1);
+    const auto hd = v["hold"].strOr ("auto");
+    L.p.hold = hd == "none" ? -1 : hd == "roll" ? Roll : hd == "rub" ? Rub : hd == "scrape" ? Scrape : hd == "breathe" ? Breathe : -2;
+    L.p.repeat = ! (v["repeat"].type == json::Value::Bool && ! v["repeat"].b);
     L.p.level = num ("level", 0.8, 0, 1.5); L.p.voices = (int) std::max (1.0, std::min (8.0, std::floor (num ("voices", 6, 1, 8) + 0.5)));
     return L;
 }
@@ -41,7 +44,8 @@ struct ElementsHost::Impl
     std::mutex pendMx; bool pendNew = false; Lab pend; std::string lastJson = "\x01";
     Lab lab; bool started = false;
     double out = 0, outA = 0; long long panicAt = -1;   // the page's output gain (setTargetAtTime 20 ms) and its panic 200 ms after off
-    struct Ev { long long frame; int type; uint32_t id; int note; double vel; bool on; };   // type 0 on, 1 off, 2 sustain
+    struct Ev { long long frame; int type; uint32_t id; int note; double vel; bool on; };   // type 0 on, 1 off, 2 sustain, 3 wheel, 4 aftertouch, 5 bend (value in vel)
+    double wheel = 0, touch = 0;
     std::vector<Ev> q;
     struct Recent { int note; uint32_t id; double t; }; std::array<Recent, 128> recent {}; std::vector<uint32_t> alias;
     std::array<float, 128> L {}, R {};
@@ -78,6 +82,9 @@ void ElementsHost::noteOff (uint32_t id, double time)
     if (it != d->alias.end()) { d->alias.erase (it); return; }
     if (d->started && d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 1, id, 0, 0, false });
 }
+void ElementsHost::modWheel (double v, double time) { if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 3, 0, 0, v, false }); }
+void ElementsHost::aftertouch (double v, double time) { if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 4, 0, 0, v, false }); }
+void ElementsHost::bend (double v, double time) { if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 5, 0, 0, v, false }); }
 void ElementsHost::sustain (bool on, double time) { if (d->started && d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 2, 0, 0, 0, on }); }
 void ElementsHost::panic()
 {
@@ -111,7 +118,9 @@ void ElementsHost::process (float* busL, float* busR, float* dryL, float* dryR, 
         const long long at = e.frame - frame; if (at >= 128) break;
         const int k = (int) std::max<long long> (pos, at);
         if (k > pos) { D.core->render (D.L.data(), D.R.data(), pos, k - pos); pos = k; }
-        if (e.type == 0) D.core->noteOn (e.id, e.note, e.vel); else if (e.type == 1) D.core->noteOff (e.id); else D.core->sustain (e.on);
+        if (e.type == 0) D.core->noteOn (e.id, e.note, e.vel); else if (e.type == 1) D.core->noteOff (e.id); else if (e.type == 2) D.core->sustain (e.on);
+        else if (e.type == 5) D.core->setBend (e.vel);
+        else { (e.type == 3 ? D.wheel : D.touch) = std::max (0.0, std::min (1.0, e.vel)); D.core->setPressure (std::max (D.wheel, D.touch)); }
         ++used;
     }
     D.q.erase (D.q.begin(), D.q.begin() + (long) used);

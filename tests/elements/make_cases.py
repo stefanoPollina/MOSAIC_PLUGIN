@@ -24,4 +24,11 @@ for i in I:   # every body control moved on a ringing note
     cases.append(dict(name=f'{i}_live', params=dict(base(i, 'strike'), water=0.6), secs=3, events=[[0.01, 'on', 'a', 40, 110], [0.5, 'params', dict(size=0.2, octave=-1)], [1.0, 'params', dict(material=0.9, decay=0.8, position=0.9)], [1.5, 'off', 'a'], [1.6, 'params', dict(damp=0.8, beat=1.0, water=0)]]))
     for m in ['felt', 'wood', 'hand']:
         cases.append(dict(name=f'{i}_{m}', params=dict(base(i, 'strike'), mallet=m), secs=1.5, events=[[0.01, 'on', 'a', 36, 100], [1, 'off', 'a']]))
+# expressive play: every HOLD gesture on every instrument, quick repeats (roll) and slow ones, pressure and bend moving while it sounds
+for i in I:
+    for hd in ['none', 'roll', 'rub', 'scrape', 'breathe']:
+        cases.append(dict(name=f'{i}_hold_{hd}', params=dict(base(i, 'strike'), hold=hd), secs=3, events=[[0.01, 'on', 'a', 40, 100], [0.3, 'on', 'b', 47, 70], [2.2, 'off', 'a'], [2.4, 'off', 'b']]))
+    cases.append(dict(name=f'{i}_repeat', params=dict(base(i, 'flam'), hold='none'), secs=3, events=[[0.01, 'on', 'a', 40, 100], [0.15, 'on', 'a2', 40, 90], [0.9, 'on', 'a3', 40, 80], [2.0, 'off', 'a'], [2.0, 'off', 'a2'], [2.1, 'off', 'a3']]))
+    cases.append(dict(name=f'{i}_expr', params=dict(base(i, 'rub')), secs=3, events=[[0.0, 'expr', dict(press=0.2, bend=-0.5)], [0.01, 'on', 'a', 40, 100], [0.8, 'expr', dict(press=1)], [1.2, 'expr', dict(bend=0.8)], [1.3, 'on', 'b', 52, 90], [2.0, 'expr', dict(press=0, bend=0)], [2.3, 'off', 'a'], [2.4, 'off', 'b']]))
+cases.append(dict(name='repeat_off', params=dict(base('framedrum', 'strike'), repeat=0, hold='auto'), secs=2, events=[[0.01, 'on', 'a', 40, 100], [0.1, 'on', 'b', 40, 100], [1.5, 'off', 'a'], [1.5, 'off', 'b']]))
 print(json.dumps(cases))

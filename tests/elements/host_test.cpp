@@ -14,7 +14,7 @@ static std::string lab (const char* extra)
 {
     std::vector<std::pair<std::string, std::string>> kv = { { "on", "true" }, { "follow", "\"AB\"" }, { "mode", "\"solo\"" }, { "bus", "true" }, { "voices", "6" }, { "level", "0.8" },
         { "inst", "\"bowl\"" }, { "excite", "\"strike\"" }, { "mallet", "\"auto\"" }, { "force", "0.5" }, { "rate", "0.5" }, { "octave", "0" },
-        { "size", "0.5" }, { "material", "0.6" }, { "decay", "0.5" }, { "position", "0.5" }, { "damp", "0" }, { "beat", "0.5" }, { "water", "0" } };
+        { "size", "0.5" }, { "material", "0.6" }, { "decay", "0.5" }, { "position", "0.5" }, { "damp", "0" }, { "beat", "0.5" }, { "water", "0" }, { "hold", "\"auto\"" }, { "repeat", "true" } };
     std::string e = extra; size_t i = 0;
     while ((i = e.find ("\"", i)) != std::string::npos)
     {
@@ -80,6 +80,17 @@ int main()
         k.setPatch (lab (",\"decay\":0.9,\"octave\":-1")); at (40, 523.25, 261.63, hi2, lo2); at (375, 523.25, 261.63, hi2, lo2);
         check (hi1 > lo1 * 100 && lo2 > hi2 * 100, "a knob moved on a ringing note (OCTAVE -1): the note itself drops from 523 to 262 Hz");
         std::printf ("info  before: 523 Hz %.3g, 262 Hz %.3g; after: 523 Hz %.3g, 262 Hz %.3g\n", hi1, lo1, hi2, lo2);
+    {   // expressive play through the host: a held bowl strike turns into a rub (HOLD auto, not none); the mod wheel and aftertouch press harder; bend moves POSITION
+        auto tail = [&] (const char* extra, double wheel, double touch) {
+            ElementsHost x; x.prepare (sr); x.setPatch (lab (extra)); long long fx = 0;
+            if (wheel > 0) x.modWheel (wheel, 0.0); if (touch > 0) x.aftertouch (touch, 0.0);
+            play (x, sr, 2.5, fx, { { 0.05, 48 } }); return play (x, sr, 1, fx).bus; };
+        const double none = tail (",\"hold\":\"none\"", 0, 0), autoRub = tail ("", 0, 0);
+        check (autoRub > none * 1.2, "HOLD auto: a held bowl strike goes on into a rub (louder tail than HOLD none)");
+        const double rub0 = tail (",\"excite\":\"rub\",\"hold\":\"none\"", 0, 0), rubW = tail (",\"excite\":\"rub\",\"hold\":\"none\"", 1, 0), rubT = tail (",\"excite\":\"rub\",\"hold\":\"none\"", 0, 1);
+        check (rubW > rub0 * 1.2 && std::abs (rubW - rubT) < 1e-9, "mod wheel or aftertouch at full: a rub presses harder (the larger of the two counts)");
+        std::printf ("info  tail peaks: strike %.3f, strike->rub %.3f; rub %.3f, wheel %.3f, aftertouch %.3f\n", none, autoRub, rub0, rubW, rubT);
+    }
     }
     std::printf ("%s\n", fails ? "SOME CHECKS FAILED" : "all checks pass"); return fails ? 1 : 0;
 }

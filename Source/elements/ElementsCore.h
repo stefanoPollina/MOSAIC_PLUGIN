@@ -15,7 +15,10 @@ struct Params
 {
     int inst = 0, excite = Strike, mallet = 0; double force = 0.45, rate = 0.5; int octave = 0;
     double size = 0.5, material = 0.7, decay = 0.6, position = 0.5, damp = 0, beat = 0.5, water = 0, level = 0.8; int voices = 6;
+    // expressive play. hold: -2 auto (the instrument's own), -1 none, else the ExciteMode a held strike turns into. repeat: a quick re-strike rolls
+    int hold = -2; bool repeat = true;
 };
+int holdAuto (int inst);   // the held gesture AUTO picks for an instrument (-1: none)
 int instrumentIndex (const std::string& id);   // -1 if unknown
 
 class Core
@@ -29,6 +32,8 @@ public:
     void noteOff (uint64_t id);
     void sustain (bool on);
     void panic();
+    void setPressure (double press);   // 0..1, mod wheel / aftertouch: x1 .. x2.5 on the ongoing gestures
+    void setBend (double bend);        // -1..1: POSITION +-0.5
     int activeVoices() const;
     void render (float* L, float* R, int off, int n);   // writes frames [off, off + n)
 
@@ -38,6 +43,7 @@ private:
         std::array<double, MAXM> re {}, im {}, c {}, s {}, R {}, w {}, gi {}, gn {}, gb {}, pl {}, pr {}; std::array<int, MAXM> grp {}, mk {}, md {};
         std::array<double, MAXG> gimp {}, glp {}, ga {}, gx {};
         int n = 0, ng = 0; bool active = false; double fade = 0, gainNow = 1;
+        long long onT = 0; int holdLeft = 0, holdG = -1;
         uint64_t id = 0; int note = 0; long long age = 0; bool held = false, sustained = false; int inst = 0, excite = 0;
         uint32_t vrng = 0; double amp = 0, force0 = 0.5; long long ver = -1;
         double liveF = 1, scrRate = 0, ssc = 1, sss = 0; int rollIv = 1; bool wMoved = false;
@@ -55,10 +61,13 @@ private:
     };
     double sr; uint32_t rng; Params P; std::array<Voice, NV> voices; long long ageCount = 0, ver = 0; bool sustainOn = false;
     double w1c, w1s, w2c, w2s;
+    long long t = 0; double pm = 1, bendPos = 0;   // the sample clock; pressure's multiplier; bend's POSITION offset
     Voice* alloc();
     double noteHz (const Instrument& I, int note) const;
     void tune (Voice& v);
     void release (Voice& v);
+    void excNoise (Voice& v, int ex);
+    void beginGesture (Voice& v, int g);
     void renderVoice (Voice& v, float* L, float* R, int off, int n);
 };
 } // namespace mosaic::elements
