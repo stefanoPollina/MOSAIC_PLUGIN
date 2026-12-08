@@ -14,7 +14,7 @@ static std::string lab (const char* extra)
 {
     std::vector<std::pair<std::string, std::string>> kv = { { "on", "true" }, { "follow", "\"AB\"" }, { "mode", "\"solo\"" }, { "bus", "true" }, { "voices", "6" }, { "level", "0.8" },
         { "inst", "\"bowl\"" }, { "excite", "\"strike\"" }, { "mallet", "\"auto\"" }, { "force", "0.5" }, { "rate", "0.5" }, { "octave", "0" },
-        { "size", "0.5" }, { "material", "0.6" }, { "decay", "0.5" }, { "position", "0.5" }, { "damp", "0" }, { "beat", "0.5" }, { "water", "0" }, { "hold", "\"auto\"" }, { "repeat", "true" } };
+        { "size", "0.5" }, { "material", "0.6" }, { "decay", "0.5" }, { "position", "0.5" }, { "damp", "0" }, { "beat", "0.5" }, { "water", "0" }, { "hold", "\"auto\"" }, { "repeat", "true" }, { "choke", "-1" } };
     std::string e = extra; size_t i = 0;
     while ((i = e.find ("\"", i)) != std::string::npos)
     {
@@ -89,6 +89,12 @@ int main()
         check (autoRub > none * 1.2, "HOLD auto: a held bowl strike goes on into a rub (louder tail than HOLD none)");
         const double rub0 = tail (",\"excite\":\"rub\",\"hold\":\"none\"", 0, 0), rubW = tail (",\"excite\":\"rub\",\"hold\":\"none\"", 1, 0), rubT = tail (",\"excite\":\"rub\",\"hold\":\"none\"", 0, 1);
         check (rubW > rub0 * 1.2 && std::abs (rubW - rubT) < 1e-9, "mod wheel or aftertouch at full: a rub presses harder (the larger of the two counts)");
+        {   // CHOKE: the counter in the patch going up silences what rings
+            ElementsHost x; x.prepare (sr); x.setPatch (lab (",\"choke\":1")); long long fx = 0; play (x, sr, 0.5, fx, { { 0.05, 48 } });
+            x.setPatch (lab (",\"choke\":2")); play (x, sr, 0.3, fx); const double after = play (x, sr, 0.3, fx).bus;
+            ElementsHost y; y.prepare (sr); y.setPatch (lab (",\"choke\":1")); long long fy = 0; play (y, sr, 0.5, fy, { { 0.05, 48 } }); play (y, sr, 0.3, fy); const double ring = play (y, sr, 0.3, fy).bus;
+            std::printf ("info  choke: after %.5f ring %.5f\n", after, ring); check (after < ring * 0.01, "CHOKE: the counter going up fades everything out");
+        }
         std::printf ("info  tail peaks: strike %.3f, strike->rub %.3f; rub %.3f, wheel %.3f, aftertouch %.3f\n", none, autoRub, rub0, rubW, rubT);
     }
     }

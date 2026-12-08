@@ -27,6 +27,7 @@ int holdAuto (int inst)
 }
 constexpr double HOLD_T = 0.5, REPEAT_T = 0.2;
 
+void Core::choke() { for (auto& v : voices) if (v.active) { v.fade = 1 - std::exp (-1 / (0.04 * sr)); v.held = false; v.holdLeft = 0; } }
 void Core::setPressure (double press) { pm = 1 + 1.5 * clampd (press, 0, 1); }
 void Core::setBend (double bend) { const double b = clampd (bend, -1, 1); if (b != bendPos) { bendPos = b; ++ver; } }
 

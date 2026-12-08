@@ -34,6 +34,7 @@ public:
     void panic();
     void setPressure (double press);   // 0..1, mod wheel / aftertouch: x1 .. x2.5 on the ongoing gestures
     void setBend (double bend);        // -1..1: POSITION +-0.5
+    void choke();                      // a hand on it: everything sounding fades out over about 40 ms
     int activeVoices() const;
     void render (float* L, float* R, int off, int n);   // writes frames [off, off + n)
 

@@ -12,13 +12,14 @@ namespace mosaic
 using namespace elements;
 namespace
 {
-struct Lab { bool on = false; int follow = 2; bool soloMode = true, bus = true; Params p; };   // follow: 0 A, 1 B, 2 A+B
+struct Lab { bool on = false; int follow = 2; bool soloMode = true, bus = true; Params p; double choke = -1; };   // choke: the PADS view's CHOKE counter   // follow: 0 A, 1 B, 2 A+B
 Lab parseLab (const std::string& s)
 {
     Lab L; if (s.empty()) return L;
     const auto v = json::parse (s); if (! v.isObject()) return L;
     auto num = [&] (const char* k, double def, double lo, double hi) { const auto& x = v[k]; const double n = x.type == json::Value::Number ? x.num : def; return std::max (lo, std::min (hi, n == n ? n : 0.0)); };
     L.on = v["on"].truthy();
+    L.choke = v["choke"].type == json::Value::Number ? v["choke"].num : -1;
     const auto f = v["follow"].strOr ("AB"); L.follow = f == "A" ? 0 : f == "B" ? 1 : 2;
     L.soloMode = v["mode"].strOr ("solo") != "blend";
     L.bus = ! (v["bus"].type == json::Value::Bool && ! v["bus"].b);
@@ -99,7 +100,8 @@ void ElementsHost::process (float* busL, float* busR, float* dryL, float* dryR, 
     {
         if (D.pendNew)
         {
-            const bool was = D.lab.on; D.lab = D.pend; D.pendNew = false;
+            const bool was = D.lab.on; const double ch = D.lab.choke; D.lab = D.pend; D.pendNew = false;
+            if (D.lab.choke >= 0 && ch >= 0 && D.lab.choke != ch) D.core->choke();
             D.core->setParams (D.lab.p);
             if (D.lab.on) D.started = true;
             if (was && ! D.lab.on) D.panicAt = frame + (long long) std::floor (0.2 * D.sr);
