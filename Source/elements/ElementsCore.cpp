@@ -175,6 +175,7 @@ void Core::noteOn (uint64_t id, int note, double vel)
     v.glDec = I.hasGlide ? std::exp (-32 / (I.glideTau * sr)) : 0;
     v.slap0 = I.hasSlap && struck ? I.slapLevel * amp * (0.3 + 0.7 * hard) * 4 * (1 + mal[1] * 3) : 0;
     v.slap = v.slap0; v.slapDec = I.hasSlap ? std::exp (-1 / (I.slapDecay * sr)) : 0; v.slapA = I.hasSlap ? 1 - std::exp (-TAU * I.slapHp / sr) : 0;
+    v.slapB = I.hasSlap && I.slapLp > 0 ? 1 - std::exp (-TAU * I.slapLp / sr) : 0; if (fresh) v.slq = 0;
     if (struck) v.slosh = 1;
     v.sloshDec = std::exp (-32 / (0.5 * sr));
     if (isPart)
@@ -393,7 +394,7 @@ void Core::renderVoice (Voice& v, float* L, float* R, int off, int n)
             re[(size_t) k] = c[(size_t) k] * a - s[(size_t) k] * b + x; const double y = s[(size_t) k] * a + c[(size_t) k] * b; im[(size_t) k] = y;
             l += y * pl[(size_t) k]; r += y * pr[(size_t) k];
         }
-        if (v.slap > 1e-6) { v.slp += (nz - v.slp) * v.slapA; const double sl = v.slap * (nz - v.slp); l += sl; r += sl; v.slap *= v.slapDec; }
+        if (v.slap > 1e-6) { v.slp += (nz - v.slp) * v.slapA; double sl = v.slap * (nz - v.slp); if (v.slapB > 0) { v.slq += (sl - v.slq) * v.slapB; sl = v.slq; } l += sl; r += sl; v.slap *= v.slapDec; }
         l += air + hiss; r += air + hiss * 0.8;
         if (v.fade > 0) { v.gainNow -= v.gainNow * v.fade; l *= v.gainNow; r *= v.gainNow; }
         L[off + i] = (float) ((double) L[off + i] + l * 0.25); R[off + i] = (float) ((double) R[off + i] + r * 0.25);

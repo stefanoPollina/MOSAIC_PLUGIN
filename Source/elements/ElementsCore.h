@@ -56,7 +56,7 @@ private:
         double wc1 = 1, ws1 = 0, wc2 = 1, ws2 = 0, slosh = 0, sloshDec = 0, scc = 1, scs = 0; int wCount = 0;
         double b1 = 0, b2 = 0, bd1 = 0, bd2 = 0, bAmp = 0;
         double gl = 0, glAmt = 0, glDec = 0; int glN = 0;
-        double slap = 0, slap0 = 0, slapDec = 0, slapA = 0;
+        double slap = 0, slap0 = 0, slapDec = 0, slapA = 0, slapB = 0, slq = 0;
         bool part = false, pAll = false, pFirst = false; double pRate = 0, pBody = 0, pAmp = 0, hiss = 0, hA1 = 0, hA2 = 0, hOpen = 0, flutter = 0, rumble = 0, cluster = 0;
         int pMode = 0, clN = 0, clT = 0;   // pMode: 0 strike, 1 rub, 2 breathe, 3 roll
         double g1 = 0, g2 = 0, gd1 = 0, gd2 = 0, gNorm = 0, lc = 1, ls = 0;

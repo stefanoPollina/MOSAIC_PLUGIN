@@ -9,7 +9,7 @@ o += 'struct Group { bool noteBase; double mul, baseHz, follow, t1, exc, pan, no
 o += 'struct Excite { double attack, release, rot, rotDepth, lp, tilt, gain, period, depth, air; };   // NAN = absent\n';
 o += 'struct Instrument {\n  std::string id; int core; int mallet; double scrapeGain; double transpose, gain, width, sizeSemis, sizeDecay, t1, slope0, slope1, stretch, contact0, contact1, strikeNoise;\n';
 o += '  bool hasDouble; double double0, double1; std::vector<Group> groups; Excite rub, breathe;\n';
-o += '  bool hasBloom; int bloomFrom; double bloomTa, bloomTd, bloomAmt;\n  bool hasGlide; double glideAmt, glideTau; int glideModes;\n  bool hasSlap; double slapLevel, slapHp, slapDecay;\n';
+o += '  bool hasBloom; int bloomFrom; double bloomTa, bloomTd, bloomAmt;\n  bool hasGlide; double glideAmt, glideTau; int glideModes;\n  bool hasSlap; double slapLevel, slapHp, slapDecay, slapLp;\n';
 o += '  bool hasParticle; double pRate, pGrain, pBody, pHiss, pHissHp, pHissLp, pHissOpen, pRumble, pCluster, pStrikeTa, pStrikeTd, pFlutter; bool pAll;\n  std::string defExcite; double defForce, defSize, defMaterial, defDecay;\n};\n\n';
 o += 'inline const std::vector<Instrument>& instruments()\n{\n    static const std::vector<Instrument> t = {\n';
 const ex = (X) => X ? `{ ${['attack', 'release', 'rot', 'rotDepth', 'lp', 'tilt', 'gain', 'period', 'depth', 'air'].map((k) => n(X[k])).join(', ')} }` : '{ NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN }';
@@ -20,7 +20,7 @@ for (const [id, I] of Object.entries(INSTRUMENTS)) {
   o += `        ${!!I.double}, ${I.double ? n(I.double[0]) : '0.0'}, ${I.double ? n(I.double[1]) : '0.0'},\n        { ${groups} },\n        ${ex(I.rub)}, ${ex(I.breathe)},\n`;
   o += `        ${!!b}, ${b ? b.from : 0}, ${b ? n(b.ta) : '0.0'}, ${b ? n(b.td) : '0.0'}, ${b ? n(b.amt) : '0.0'},\n`;
   o += `        ${!!gl}, ${gl ? n(gl.amt) : '0.0'}, ${gl ? n(gl.tau) : '0.0'}, ${gl ? gl.modes : 0},\n`;
-  o += `        ${!!sl}, ${sl ? n(sl.level) : '0.0'}, ${sl ? n(sl.hp) : '0.0'}, ${sl ? n(sl.decay) : '0.0'},\n`;
+  o += `        ${!!sl}, ${sl ? n(sl.level) : '0.0'}, ${sl ? n(sl.hp) : '0.0'}, ${sl ? n(sl.decay) : '0.0'}, ${sl && sl.lp ? n(sl.lp) : '0.0'},\n`;
   o += `        ${!!P}, ${P ? [P.rate, P.grain, P.body, P.hiss, P.hissHp, P.hissLp, P.hissOpen, P.rumble, P.cluster, P.strike.ta, P.strike.td, P.flutter].map(n).join(', ') : Array(12).fill('0.0').join(', ')}, ${!!(P && P.all)},\n`;
   o += `        "${D.excite}", ${[D.force, D.size, D.material, D.decay].map(n).join(', ')} },\n`;
 }
