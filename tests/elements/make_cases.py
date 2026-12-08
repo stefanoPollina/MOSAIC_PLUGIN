@@ -33,5 +33,8 @@ for i in I:
 # TONE: cutoff and resonance, fixed and swept while notes ring
 for i in ['bowl', 'framedrum', 'rainstick', 'tingsha']:
     cases.append(dict(name=f'{i}_tone', params=dict(base(i, 'strike'), cutoff=0.35, reso=0.7), secs=2, events=[[0.01, 'on', 'a', 45, 110], [0.6, 'params', dict(cutoff=0.8, reso=0.2)], [1.0, 'params', dict(cutoff=1, reso=0)], [1.2, 'on', 'b', 52, 90], [1.8, 'off', 'a'], [1.9, 'off', 'b']]))
+# HOLD TIME, ROLL WINDOW, PRESSURE and BEND DEPTH away from their defaults
+for i in ['bowl', 'gong', 'framedrum', 'rainstick']:
+    cases.append(dict(name=f'{i}_playing_knobs', params=dict(base(i, 'strike'), holdT=0.2, repeatT=0.4, pressDepth=1.8, bendDepth=1.6), secs=3, events=[[0.0, 'expr', dict(press=0.5, bend=0.6)], [0.01, 'on', 'a', 40, 100], [0.3, 'on', 'a2', 40, 90], [1.0, 'params', dict(pressDepth=0.3, bendDepth=0.2)], [1.5, 'on', 'b', 47, 80], [2.4, 'off', 'a'], [2.4, 'off', 'a2'], [2.6, 'off', 'b']]))
 cases.append(dict(name='repeat_off', params=dict(base('framedrum', 'strike'), repeat=0, hold='auto'), secs=2, events=[[0.01, 'on', 'a', 40, 100], [0.1, 'on', 'b', 40, 100], [1.5, 'off', 'a'], [1.5, 'off', 'b']]))
 print(json.dumps(cases))

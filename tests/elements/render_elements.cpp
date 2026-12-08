@@ -30,6 +30,8 @@ int main (int argc, char** argv)
             if (p["repeat"].type == json::Value::Number) P.repeat = p["repeat"].num != 0;
             if (p["cutoff"].type == json::Value::Number) P.cutoff = p["cutoff"].num;
             if (p["reso"].type == json::Value::Number) P.reso = p["reso"].num;
+            for (auto [k, d] : { std::pair<const char*, double*> { "holdT", &P.holdT }, { "repeatT", &P.repeatT }, { "pressDepth", &P.pressDepth }, { "bendDepth", &P.bendDepth } })
+                if (p[k].type == json::Value::Number) *d = p[k].num;
             return P;
         };
         elements::Params P = apply (elements::Params(), p);

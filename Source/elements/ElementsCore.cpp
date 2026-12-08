@@ -28,7 +28,7 @@ int holdAuto (int inst)
 constexpr double HOLD_T = 0.5, REPEAT_T = 0.2;
 
 void Core::choke() { for (auto& v : voices) if (v.active) { v.fade = 1 - std::exp (-1 / (0.04 * sr)); v.held = false; v.holdLeft = 0; } }
-void Core::setPressure (double press) { pm = 1 + 1.5 * clampd (press, 0, 1); }
+void Core::setPressure (double pr) { press = clampd (pr, 0, 1); pm = 1 + 1.5 * press * P.pressDepth; }
 void Core::setBend (double bend) { const double b = clampd (bend, -1, 1); if (b != bendPos) { bendPos = b; ++ver; } }
 
 int instrumentIndex (const std::string& id)
@@ -47,8 +47,9 @@ Core::Core (double sampleRate, uint32_t seed) : sr (sampleRate), rng (seed ? see
 void Core::setParams (const Params& p)
 {
     const bool live = p.force != P.force || p.rate != P.rate || p.octave != P.octave || p.size != P.size || p.material != P.material
-        || p.decay != P.decay || p.position != P.position || p.damp != P.damp || p.beat != P.beat;
+        || p.decay != P.decay || p.position != P.position || p.damp != P.damp || p.beat != P.beat || p.bendDepth != P.bendDepth;
     P = p; if (live) ++ver;
+    pm = 1 + 1.5 * press * P.pressDepth;
 }
 
 int Core::activeVoices() const { int n = 0; for (const auto& v : voices) if (v.active) ++n; return n; }
@@ -79,7 +80,7 @@ void Core::tune (Voice& v)
     const double split = P.beat <= 0.5 ? P.beat * 2 : 1 + (P.beat - 0.5) * 6;
     const double damp = v.held || v.sustained ? 1.0 : 1 - 0.97 * P.damp;
     const int ex = v.excite; const Excite* X = ex == Rub || ex == Scrape ? &I.rub : ex == Breathe ? &I.breathe : nullptr;
-    const double pos = clampd (P.position + 0.5 * bendPos, 0, 1); const bool membrane = I.core == 1;
+    const double pos = clampd (P.position + 0.5 * P.bendDepth * bendPos, 0, 1); const bool membrane = I.core == 1;
     for (int n = 0; n < v.n; ++n)
     {
         const auto& g = I.groups[(size_t) v.grp[n]]; const int k = v.mk[n]; const auto& m = g.modes[(size_t) k]; const int d = v.md[n];
@@ -207,8 +208,8 @@ void Core::noteOn (uint64_t id, int note, double vel)
     v.holdLeft = 0; v.holdG = P.hold == -2 ? holdAuto (P.inst) : P.hold;
     if (struck && ex != Roll)
     {
-        if (P.repeat && since < REPEAT_T * sr) beginGesture (v, Roll);
-        else if (v.holdG != -1) v.holdLeft = (int) jsRound (HOLD_T * sr);
+        if (P.repeat && since < P.repeatT * sr) beginGesture (v, Roll);
+        else if (v.holdG != -1) v.holdLeft = (int) jsRound (P.holdT * sr);
     }
 }
 
