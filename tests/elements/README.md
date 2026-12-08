@@ -12,7 +12,7 @@ The plugin's Elements engine (`Source/elements/ElementsCore.cpp`) is the page's 
 
     g++ -std=c++17 -O2 -I Source tests/elements/render_elements.cpp Source/elements/ElementsCore.cpp -o render_elements
 
-Result: 155 of 221 bit-identical, worst difference 1.5e-8 (-157 dB; std::pow / exp / cos against V8's, when notes start or knobs move).
+Result: 154 of 229 bit-identical, worst difference 6e-8 (-144 dB; std::pow / exp / cos against V8's, when notes start or knobs move).
 
 `host_test.cpp`: ElementsHost as the processor drives it: silent with no patch, SOLO, BUS to the FX bus or the master,
 A+B plays a key once, FOLLOW B ignores layer A, switching off fades then stops, 44.1 kHz, a knob moved on a ringing note (OCTAVE -1
