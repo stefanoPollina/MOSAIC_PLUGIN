@@ -84,7 +84,7 @@ void MosaicProcessor::prepareToPlay (double sampleRate, int)
         // TABLE's waves are built for one sample rate: rebuild them for this one
         live->waves = lastWaves = mosaic::buildTableWaves (*wtBank, live->tableSettings, sr); lastWaveKey = waveKeyFor (live->tableSettings);
         lastMotion.clear(); lastMotionKey.clear(); live->motion.clear(); live->motionKey.clear();
-        if (live->tableSettings.motion.on)
+        if (live->tableSettings.motion.on || (live->voice && mxRoutes (live->voice.get()).scan))
         {
             for (int i = 0; i <= 16; ++i) lastMotion[i] = mosaic::TableEngine::buildMotionFrame (*wtBank, live->tableSettings, i, sr);
             live->motion = lastMotion; live->motionKey = lastMotionKey = mosaic::TableEngine::motionKeyFor (live->tableSettings);
@@ -125,7 +125,7 @@ void MosaicProcessor::installState (const juce::var& m)
     p->tableSettings = mosaic::TableEngine::parseSettings (toValue (juce::var (ts.get())), *wtBank);
     const auto key = waveKeyFor (p->tableSettings);
     if (key != lastWaveKey || ! lastWaves || wavesRate != sr) { wavesRate = sr; lastWaves = mosaic::buildTableWaves (*wtBank, p->tableSettings, sr); lastWaveKey = key; p->waves = lastWaves; }
-    if (p->tableSettings.motion.on)
+    if (p->tableSettings.motion.on || mxRoutes (p->voice.get()).scan)   // the frames MOTION's scan steps and the matrix's WT SCAN crossfade between
     {
         const auto mk = mosaic::TableEngine::motionKeyFor (p->tableSettings);
         if (mk != lastMotionKey)
@@ -211,7 +211,9 @@ void MosaicProcessor::handle (const Msg& m, double now)
         {
             // Elements SOLO: Mosaic's, WAVE's and Formula's note-ons are not passed on (the page's hooks: Elements wraps the others)
             const bool elSolo = elements.replaces();
-            if (! elSolo && ! table.replaces() && ! formula.replaces()) { Event e; e.type = EvType::on; e.id = m.id; e.note = m.note; e.vel = m.vel; e.glide = m.glide; e.legato = m.legato; e.layer = m.layer; e.time = m.time; voice.post (e); }
+            // TABLE ONLY / Elements SOLO with a matrix route to them: Mosaic's voices still start, silently, to drive the routes
+            const auto R = mxNow(); const bool ghostMx = table.replaces() && (R.scan || R.wt), ghostEl = elSolo && R.el;
+            if (elSolo ? ghostEl : (! formula.replaces() && (! table.replaces() || ghostMx))) { Event e; e.type = EvType::on; e.id = m.id; e.note = m.note; e.vel = m.vel; e.glide = m.glide; e.legato = m.legato; e.layer = m.layer; e.time = m.time; voice.post (e); }
             if (! m.cancel && ! elSolo) { table.noteOn (m.tableId, m.note, m.vel, m.layer ? "B" : "A", m.time, aOn, now); formula.noteOn (m.tableId, m.note, m.layer); }
             if (! m.cancel) elements.noteOn (m.tableId, m.note, m.vel, m.layer, m.time);
             break;
@@ -226,6 +228,28 @@ void MosaicProcessor::handle (const Msg& m, double now)
         case Msg::RecStart: recBegin = (long long) m.time; recEnd = (long long) m.t2; recStarted = false; recActive = true; break;
         case Msg::RecStop: if (recActive) { recActive = false; recDoneFlag = true; } break;
     }
+}
+
+// ---------------------------------------------------------------- the MOD matrix bridge
+MosaicProcessor::MxRoutes MosaicProcessor::mxRoutes (const mosaic::State* s)
+{
+    MxRoutes r; if (! s) return r;
+    for (auto& m : s->mod)
+    {
+        if (! (m.amount != 0 && m.amount == m.amount)) continue; const int d = m.dest;
+        if (d == mosaic::D_wtscan) r.scan = true;
+        else if (d >= mosaic::D_mac0 && d < mosaic::D_mac0 + 4) r.mac = true;
+        else if (d >= mosaic::D_xi0 && d < mosaic::D_xi0 + mosaic::XI_EL) r.el = true;
+        else if (d >= mosaic::D_xi0 + mosaic::XI_EL && d < mosaic::D_mxEnd) r.wt = true;
+    }
+    return r;
+}
+
+bool MosaicProcessor::takeMx (MxPage& out)
+{
+    const std::lock_guard<std::mutex> l (mxLock);
+    if (! mxPage.fresh) return false;
+    out = mxPage; mxPage.fresh = false; return true;
 }
 
 // ---------------------------------------------------------------- host MIDI
@@ -284,7 +308,25 @@ void MosaicProcessor::renderQuantum()
         live.reset (p);
     }
     float L[128], R[128], fm[128], dL[128] {}, dR[128] {};
+    // the MOD matrix bridge (trials 55-56): sources in, ghost voices muted, the newest voice's sums out every 6 quanta (as the page's worklet posts them)
+    const auto mx = mxNow();
+    voice.setMxMute ((table.replaces() && (mx.scan || mx.wt)) || (elements.replaces() && mx.el));
+    { double sc = 0, mo = 0; table.mxSources (now, sc, mo); voice.setMxSources (sc, mo, elements.level()); }
     voice.process (L, R, 128, now, sr);
+    if (++mxBlock % 6 == 0)
+    {
+        const auto o = voice.mxNewest();
+        if (mx.scan || mxScanWas) table.setMx (mx.scan ? o.scan : 0, mx.scan && o.live, now);
+        mxScanWas = mx.scan;
+        static const double zero[10] {};
+        elements.setMod (mx.el && o.live ? o.x : zero);
+        if ((mx.mac || mx.wt) && mxLock.try_lock())
+        {
+            mxPage.fresh = true; mxPage.live = o.live; for (int i = 0; i < 4; ++i) mxPage.mac[i] = mx.mac ? o.mac[i] : 0;
+            for (int i = 0; i < mosaic::XI_N; ++i) mxPage.x[i] = i >= mosaic::XI_EL && mx.wt ? o.x[i] : 0;
+            mxLock.unlock();
+        }
+    }
     for (int i = 0; i < 128; ++i) fm[i] = 0.5f * (L[i] + R[i]);
     table.process (L, R, fm, 128, frame);
     const bool formulaWasSolo = formula.replaces();

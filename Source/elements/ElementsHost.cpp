@@ -52,6 +52,13 @@ struct ElementsHost::Impl
     std::vector<Ev> q;
     struct Recent { int note; uint32_t id; double t; }; std::array<Recent, 128> recent {}; std::vector<uint32_t> alias;
     std::array<float, 128> L {}, R {};
+    std::array<double, 10> mod {}; bool modOn = false; std::array<float, 1024> win {}; int winPos = 0; double lvlFall = 0.99;
+    Params modded() const
+    {
+        Params p = lab.p; double* k[10] = { &p.force, &p.position, &p.damp, &p.water, &p.cutoff, &p.reso, &p.material, &p.size, &p.decay, &p.beat };
+        for (int i = 0; i < 10; ++i) if (mod[(size_t) i] != 0) *k[i] = std::max (0.0, std::min (1.0, *k[i] + mod[(size_t) i]));
+        return p;
+    }
 };
 
 ElementsHost::ElementsHost() : d (std::make_unique<Impl>()) { d->q.reserve (512); d->alias.reserve (128); for (auto& r : d->recent) r = { -1, 0, -1e9 }; }
@@ -61,6 +68,7 @@ void ElementsHost::prepare (double sampleRate)
 {
     d->sr = sampleRate; d->core = std::make_unique<Core> (sampleRate, 0x5eed1234u); d->core->setParams (d->lab.p);
     d->outA = 1 - std::exp (-1 / (0.02 * sampleRate)); d->q.clear(); d->started = false;
+    d->lvlFall = std::pow (0.9, 128 / (0.016 * sampleRate));   // the page: x0.9 every 16 ms
 }
 
 void ElementsHost::setPatch (const std::string& json)
@@ -89,6 +97,15 @@ void ElementsHost::modWheel (double v, double time) { if (d->q.size() < 512) d->
 void ElementsHost::aftertouch (double v, double time) { if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 4, 0, 0, v, false }); }
 void ElementsHost::bend (double v, double time) { if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 5, 0, 0, v, false }); }
 void ElementsHost::sustain (bool on, double time) { if (d->started && d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 2, 0, 0, 0, on }); }
+void ElementsHost::setMod (const double* off)
+{
+    auto& D = *d; bool changed = false, any = false;
+    for (int i = 0; i < 10; ++i) { const double v = off ? off[i] : 0; if (std::abs (v - D.mod[(size_t) i]) > 1e-4) changed = true; any = any || v != 0; }
+    if (! changed) return;
+    for (int i = 0; i < 10; ++i) D.mod[(size_t) i] = off ? off[i] : 0;
+    D.modOn = any; if (D.core) D.core->setParams (D.modded());
+}
+
 void ElementsHost::panic()
 {
     for (auto& r : d->recent) r = { -1, 0, -1e9 };
@@ -104,7 +121,7 @@ void ElementsHost::process (float* busL, float* busR, float* dryL, float* dryR, 
         {
             const bool was = D.lab.on; const double ch = D.lab.choke; D.lab = D.pend; D.pendNew = false;
             if (D.lab.choke >= 0 && ch >= 0 && D.lab.choke != ch) D.core->choke();
-            D.core->setParams (D.lab.p);
+            D.core->setParams (D.modOn ? D.modded() : D.lab.p);
             if (D.lab.on) D.started = true;
             if (was && ! D.lab.on) D.panicAt = frame + (long long) std::floor (0.2 * D.sr);
             if (D.lab.on) D.panicAt = -1;
@@ -134,6 +151,9 @@ void ElementsHost::process (float* busL, float* busR, float* dryL, float* dryR, 
         else D.core->render (D.L.data(), D.R.data(), pos, 128 - pos);
     }
     voicesSounding = D.core->activeVoices();
+    // EL LEVEL: the peak of the last 1024 samples (the page's analyser window), falling x0.9 per 16 ms
+    { float pk = 0; for (int i = 0; i < 128; ++i) { D.win[(size_t) D.winPos] = std::max (std::abs (D.L[(size_t) i]), std::abs (D.R[(size_t) i])); D.winPos = (D.winPos + 1) & 1023; }
+      for (float x : D.win) pk = std::max (pk, x); const double p = std::min (1.0, (double) pk); lvl = p > lvl ? p : lvl * D.lvlFall; }
     const double target = D.lab.on ? 1 : 0;
     if (D.out == 0 && target == 0) return;
     float* oL = D.lab.bus ? busL : dryL; float* oR = D.lab.bus ? busR : dryR;

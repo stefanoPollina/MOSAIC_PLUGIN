@@ -279,7 +279,7 @@ void TableEngine::setWaves (std::shared_ptr<TableWaves> w, double now)
             p.wave[(size_t) next] = p.right ? waves->R[(size_t) mi] : waves->L[(size_t) mi];
             for (int z = 0; z < 2; ++z) { auto& g = p.gain[(size_t) z]; g.cancelFrom (t); g.setValueAt (z == v->pairSide ? 1 : 0, t); g.linearRampTo (z == next ? 1 : 0, t + .025); }
         }
-        v->pairSide = next;
+        v->pairSide = next; v->frame = -1;   // trial 55: the matrix frame is applied again on its next tick
     }
 }
 
@@ -386,7 +386,7 @@ void TableEngine::motionTick (double now, double horizon)
             const double t = std::max (v.mNext, now); const StepMods o = stepMods (v.mStep); const double tc = .0015 + S.motion.slew * dur * .45;
             if (scanOn)
             {
-                const int idx = (int) std::lround (clampd (S.scan + o.scan, 0, 1) * 16);
+                const int idx = (int) std::lround (clampd (S.scan + o.scan + mxOff, 0, 1) * 16);
                 if (idx != v.frame)
                 {
                     if (now < v.xEnd) break;
@@ -408,6 +408,50 @@ void TableEngine::motionTick (double now, double horizon)
             ++v.mStep; v.mNext = stepTime (v.mStep);
         }
     }
+}
+
+// ---------------- the MOD matrix bridge (the page's mxApply / mxSources) ----------------
+void TableEngine::setMx (double scanSum, bool live, double now)
+{
+    mxOff = live ? clampd (scanSum, -1, 1) : 0;
+    mxApply (now);
+}
+
+void TableEngine::mxApply (double now)
+{
+    const bool scanOn = S.motion.on && usesScan(); const int idx = (int) std::lround (clampd (S.scan + mxOff, 0, 1) * 16);
+    for (auto& vp : voices)
+    {
+        Voice& v = *vp; if (v.rel || (v.mot && scanOn)) continue;
+        if (v.frame < 0 && mxOff == 0) continue;
+        if (idx == v.frame || now < v.xEnd) continue;
+        auto fw = frameWave (idx); if (! fw) continue;
+        const double fade = .012, t = now + .002; const int side = 1 - v.pairSide;
+        for (auto& p : v.pairs)
+        {
+            p.wave[(size_t) side] = p.right && fw->stereo ? fw->R[0] : fw->L[0];
+            for (int z = 0; z < 2; ++z) { auto& g = p.gain[(size_t) z]; g.cancelFrom (t); g.setValueAt (z == side ? 0 : 1, t); g.linearRampTo (z == side ? 1 : 0, t + fade); }
+        }
+        v.pairSide = side; v.frame = idx; v.xEnd = t + fade + .002;
+    }
+}
+
+void TableEngine::mxSources (double now, double& scan, double& motion) const
+{
+    scan = S.scan + mxOff; motion = 0;
+    if (S.motion.on)
+    {
+        const long long n = firstStep (now) - 1; const StepMods o = stepMods (n); if (usesScan()) scan += o.scan;
+        const auto w = laneWeights(); const int k = (int) (((n % 16) + 16) % 16); double sum = 0, wt = 0;
+        for (int i = 0; i < 8; ++i)
+        {
+            if (w[(size_t) i] <= 0) continue; const auto& L = S.motion.lanes[(size_t) i]; const double st = L.steps[(size_t) k];
+            const double v = L.rnd[(size_t) k] ? hash01 (n, i) : std::min (1.0, L.semis ? st / 12 : st / 10);
+            sum += v * w[(size_t) i]; wt += w[(size_t) i];
+        }
+        if (wt != 0) motion = 2 * sum / wt - 1;
+    }
+    scan = 2 * clampd (scan, 0, 1) - 1;
 }
 
 // ---------------- audio ----------------

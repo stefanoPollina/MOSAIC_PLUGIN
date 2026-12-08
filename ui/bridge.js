@@ -276,7 +276,7 @@
       ensure(state) {
         if (!this.ready) {
           this.gate = dummy(); this.master = master; this.analyser = new FakeAnalyser();
-          this.node = { port: { postMessage: (m) => send(m), onmessage: null }, connect() {}, disconnect() {} };
+          this.node = { port: { postMessage: (m) => { if (m && /^(mxsrc|mxmute|xisrc)$/.test(m.type)) return; send(m); }, onmessage: null }, connect() {}, disconnect() {} };   // the matrix bridge's messages are the C++ engines' business here
           this.ready = true;
           if (state) this.setState(state);
         }
@@ -319,6 +319,8 @@
     }
     const e = new PluginEngine();
     J.addEventListener('meter', (m) => { if (e.onMeter) e.onMeter({ voices: m.voices, cpu: m.cpu, scope: Float32Array.from(m.scope || []) }); });
+    // the MOD matrix's routes to the page's own settings (performance macros; TABLE M1-M4, CUTOFF, RES, LEVEL): the C++ voices' sums
+    J.addEventListener('mx', (m) => { try { if (window.__mxMac) window.__mxMac({ live: !!m.live, mac: m.mac || [0, 0, 0, 0] }); if (window.__xiX) window.__xiX({ live: !!m.live, x: m.x || null }); } catch (err) { console.error('mx', err); } });
     MP.engine = e;
     return e;
   };

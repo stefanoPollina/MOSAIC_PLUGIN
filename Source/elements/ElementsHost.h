@@ -32,9 +32,13 @@ public:
     int activeVoices() const { return voicesSounding.load(); }
     // 128 frames from `frame`: adds Elements into bus (BUS on) or into dry (BUS off)
     void process (float* busL, float* busR, float* dryL, float* dryR, long long frame);
+    // the MOD matrix (trial 56): offsets on FORCE POSITION DAMP WATER CUTOFF RESO MATERIAL SIZE DECAY BEAT (+-1, clamped 0..1); the knobs stay put
+    void setMod (const double* off10);
+    double level() const { return lvl; }   // EL LEVEL: a peak follower on its output (fast up, ~150 ms down), 0..1
 
 private:
     struct Impl; std::unique_ptr<Impl> d;
+    double lvl = 0;
     std::atomic<bool> solo { false }; std::atomic<int> voicesSounding { 0 };
 };
 } // namespace mosaic

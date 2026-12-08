@@ -76,6 +76,9 @@ public:
     // ---- to the page (read by the BrowserHost timer, message thread) ----
     struct Meter { int voices = 0; float cpu = 0; std::array<float, 160> scope {}; };
     Meter meter() const;
+    // the MOD matrix's routes to the page's settings (performance macros, TABLE M1-M4 / CUTOFF / RES / LEVEL): the newest voice's sums
+    struct MxPage { bool fresh = false, live = false; double mac[4] {}, x[mosaic::XI_N] {}; };
+    bool takeMx (MxPage& out);
     double clockSeconds() const { return (double) renderedFrames.load() / sr; }
     double sampleRate() const { return sr; }
     struct Transport { bool hasTempo = false, hasTransport = false, playing = false; double bpm = 120, ppq = 0, time = 0; };
@@ -126,6 +129,10 @@ private:
     std::atomic<long long> renderedFrames { 0 }; long long hostFrames = 0;
     std::vector<float> ringL, ringR; long long ringRead = 0;
     void renderQuantum();
+    struct MxRoutes { bool scan = false, wt = false, el = false, mac = false; };
+    static MxRoutes mxRoutes (const mosaic::State* s);
+    MxRoutes mxNow() const { return mxRoutes (live ? live->voice.get() : nullptr); }
+    int mxBlock = 0; bool mxScanWas = false; std::mutex mxLock; MxPage mxPage;
     bool aOn = true, bOn = true; int polyphony = 8; double glideTime = 0;
 
     // outputs for the page

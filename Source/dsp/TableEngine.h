@@ -63,6 +63,10 @@ public:
 
     // adds TABLE's output into L/R. fmIn: Mosaic's voices summed to mono (the FM source), n <= 128, frame = absolute frame of L[0]
     void process (float* L, float* R, const float* fmIn, int n, long long frame);
+    // the MOD matrix bridge (trial 55): the newest Mosaic voice's WT SCAN sum moves the scan (crossfading cached frames);
+    // WT SCAN and WT MOTION as matrix sources (-1..1), as the page's mxSources reads them
+    void setMx (double scanSum, bool live, double now);
+    void mxSources (double now, double& scan, double& motion) const;
     int activeVoices() const;
     std::vector<std::string> starterNames() const;
 
@@ -96,5 +100,7 @@ private:
     bool usesScan() const;
     void motionTick (double now, double horizon);
     std::shared_ptr<TableWaves> frameWave (int idx);
+    double mxOff = 0;
+    void mxApply (double now);
 };
 } // namespace mosaic

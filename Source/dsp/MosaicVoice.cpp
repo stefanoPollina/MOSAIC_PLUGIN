@@ -364,8 +364,29 @@ double VoiceEngine::sourceValue (const ModSrc& src, const Voice& v, double l1, d
     {
         case 1: return l1;  case 2: return l2;  case 3: return v.amp;  case 4: return v.fenv;  case 5: return v.vel * 2 - 1;
         case 6: return wh * 2 - 1;  case 7: return (v.note - 60) / 48.0;  case 8: return v.dripEnv;  case 9: return v.dripJit * v.dripEnv;
+        case 20: return mxSS;  case 21: return mxMS;  case 22: return xiES;
         default: return 0;
     }
+}
+
+// the matrix's envelope offsets (amp then filter A D S R): times x1/8..x8, sustain +-1, on a per-voice copy (the page's mxEnvP)
+const Env& VoiceEngine::mxEnvP (Voice& v, int filt, const Env& p)
+{
+    const double* o = v.mxE + (filt ? 4 : 0);
+    if (! (o[0] != 0 || o[1] != 0 || o[2] != 0 || o[3] != 0)) return p;
+    Env& q = filt ? v.mxPF : v.mxPA; q = p;
+    q.a = OR (p.a, 0) * std::pow (8.0, clamp (o[0], -1, 1)); q.d = OR (p.d, 0) * std::pow (8.0, clamp (o[1], -1, 1));
+    q.s = clamp (OR (p.s, 0) + o[2], 0, 1); q.r = OR (p.r, 0) * std::pow (8.0, clamp (o[3], -1, 1));
+    return q;
+}
+
+VoiceEngine::MxOut VoiceEngine::mxNewest() const
+{
+    MxOut o; const Voice* nv = nullptr;
+    for (auto& v : voices) if (v->active && (! nv || v->age < nv->age)) nv = v.get();
+    if (! nv) return o;
+    o.live = true; o.scan = nv->mxScan; for (int i = 0; i < 4; ++i) o.mac[i] = nv->mxM[i]; for (int i = 0; i < XI_N; ++i) o.x[i] = nv->mxX[i];
+    return o;
 }
 
 void VoiceEngine::scopeCopy (float* out) const { for (int i = 0; i < 160; ++i) out[i] = scope[(scopePos + i) % 160]; }
@@ -527,9 +548,9 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                 }
                 else
                 {
-                    stepEnv (voice.ampStage, voice.amp, layer->amp, voice.gate, sr, voice.ampWait);
+                    stepEnv (voice.ampStage, voice.amp, mxEnvP (voice, 0, layer->amp), voice.gate, sr, voice.ampWait);
                     voice.ampStage = envStage; voice.amp = envValue; voice.ampWait = envWait;
-                    stepEnv (voice.filtStage, voice.fenv, layer->filt, voice.gate, sr, voice.filtWait);
+                    stepEnv (voice.filtStage, voice.fenv, mxEnvP (voice, 1, layer->filt), voice.gate, sr, voice.filtWait);
                     voice.filtStage = envStage; voice.fenv = envValue; voice.filtWait = envWait;
                     if (voice.ampStage == Stage::idle) { silence (voice); continue; }
                 }
@@ -628,6 +649,7 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                     else return false;
                     return true;
                 };
+                voice.mxScan = 0; std::fill (voice.mxE, voice.mxE + 8, 0.0); std::fill (voice.mxM, voice.mxM + 4, 0.0); std::fill (voice.mxX, voice.mxX + XI_N, 0.0);
                 for (int s = 0; s < modCount; ++s)
                 {
                     const ModSlot& slot = S->mod[(size_t) s];
@@ -638,6 +660,11 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                     const double a = slot.amount * sg * sourceValue (slot.src, voice, l1, l2, wheel, l8On ? lv : nullptr);
                     const int dest = slot.dest;
                     if (applyDest (dest, a)) {}
+                    else if (dest >= D_wtscan && dest < D_mxEnd)
+                    {
+                        if (dest == D_wtscan) voice.mxScan += a; else if (dest < D_mac0) voice.mxE[dest - D_env0] += a;
+                        else if (dest < D_xi0) voice.mxM[dest - D_mac0] += a; else voice.mxX[dest - D_xi0] += a;
+                    }
                     else if (xGate)
                     {
                         if (dest >= 1 && dest <= 39) xd[dest] += dest >= 15 && dest <= 17 ? a * 12 : a;
@@ -1095,11 +1122,13 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
         const double dcR = busR - dcInR + 0.995 * dcOutR; dcInR = busR; dcOutR = dcR;
         Lch[i] = (float) (dcL == dcL ? dcL : 0);
         Rch[i] = (float) (dcR == dcR ? dcR : 0);
+        if (mxMute) { Lch[i] = 0; Rch[i] = 0; }
         scope[scopePos++] = (float) ((Lch[i] + Rch[i]) * 0.5);
         if (scopePos >= 160) scopePos = 0;
     }
     int alive = 0;
     for (auto& v : voices) if (v->active) alive++;
     activeCount = alive;
+    mxSS += (mxST - mxSS) * 0.3; mxMS += (mxMT - mxMS) * 0.3; xiES += (xiET - xiES) * 0.3;   // the page smooths these once per 128-frame block
 }
 } // namespace mosaic
