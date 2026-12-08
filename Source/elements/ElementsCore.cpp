@@ -259,6 +259,22 @@ void Core::render (float* L, float* R, int off, int n)
 {
     for (int i = 0; i < n; ++i) { L[off + i] = 0; R[off + i] = 0; }
     for (auto& v : voices) if (v.active) { if (v.ver != ver) tune (v); renderVoice (v, L, R, off, n); }
+    // TONE: CUTOFF and RESO (a TPT state-variable low-pass, glided over ~10 ms); wide open with no resonance it is skipped
+    const double tgt = P.cutoff;
+    if (tgt < 0.999 || P.reso > 0 || fOn)
+    {
+        fOn = true; const double gl = 1 - std::exp (-1 / (0.01 * sr)), k = 2 - 1.94 * P.reso, comp = 1 / (1 + 0.6 * P.reso);
+        double f = fc, a1 = 0, a2 = 0, a3 = 0, last = -1, l1 = f1L, l2 = f2L, r1 = f1R, r2 = f2R;
+        for (int i = off; i < off + n; ++i)
+        {
+            f += (tgt - f) * gl;
+            if (f != last) { last = f; const double g2 = std::tan (TAU * 0.5 * std::min (40 * std::pow (500.0, f), 0.45 * sr) / sr); a1 = 1 / (1 + g2 * (g2 + k)); a2 = g2 * a1; a3 = g2 * a2; }
+            double v3 = (double) L[i] - l2, v1 = a1 * l1 + a2 * v3, v2 = l2 + a2 * l1 + a3 * v3; l1 = 2 * v1 - l1; l2 = 2 * v2 - l2; L[i] = (float) (v2 * comp);
+            v3 = (double) R[i] - r2; v1 = a1 * r1 + a2 * v3; v2 = r2 + a2 * r1 + a3 * v3; r1 = 2 * v1 - r1; r2 = 2 * v2 - r2; R[i] = (float) (v2 * comp);
+        }
+        fc = f; f1L = l1; f2L = l2; f1R = r1; f2R = r2;
+        if (tgt >= 0.999 && P.reso <= 0 && f > 0.9989 && std::abs (l1) + std::abs (r1) < 1e-9) { fOn = false; fc = 1; f1L = f2L = f1R = f2R = 0; }
+    }
     const double g = P.level;
     for (int i = off; i < off + n; ++i) { L[i] = (float) soft ((double) L[i] * g); R[i] = (float) soft ((double) R[i] * g); }
     t += n;

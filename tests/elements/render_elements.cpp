@@ -28,6 +28,8 @@ int main (int argc, char** argv)
             const std::string hd = p["hold"].str;
             if (! hd.empty()) P.hold = hd == "none" ? -1 : hd == "roll" ? 2 : hd == "rub" ? 3 : hd == "scrape" ? 4 : hd == "breathe" ? 5 : -2;
             if (p["repeat"].type == json::Value::Number) P.repeat = p["repeat"].num != 0;
+            if (p["cutoff"].type == json::Value::Number) P.cutoff = p["cutoff"].num;
+            if (p["reso"].type == json::Value::Number) P.reso = p["reso"].num;
             return P;
         };
         elements::Params P = apply (elements::Params(), p);

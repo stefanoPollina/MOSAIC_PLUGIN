@@ -34,7 +34,8 @@ Lab parseLab (const std::string& s)
     const auto hd = v["hold"].strOr ("auto");
     L.p.hold = hd == "none" ? -1 : hd == "roll" ? Roll : hd == "rub" ? Rub : hd == "scrape" ? Scrape : hd == "breathe" ? Breathe : -2;
     L.p.repeat = ! (v["repeat"].type == json::Value::Bool && ! v["repeat"].b);
-    L.p.level = num ("level", 0.8, 0, 1.5); L.p.voices = (int) std::max (1.0, std::min (8.0, std::floor (num ("voices", 6, 1, 8) + 0.5)));
+    L.p.level = num ("level", 0.8, 0, 1.5);
+    L.p.cutoff = num ("cutoff", 1, 0, 1); L.p.reso = num ("reso", 0, 0, 1); L.p.voices = (int) std::max (1.0, std::min (8.0, std::floor (num ("voices", 6, 1, 8) + 0.5)));
     return L;
 }
 }

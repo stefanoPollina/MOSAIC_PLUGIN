@@ -30,5 +30,8 @@ for i in I:
         cases.append(dict(name=f'{i}_hold_{hd}', params=dict(base(i, 'strike'), hold=hd), secs=3, events=[[0.01, 'on', 'a', 40, 100], [0.3, 'on', 'b', 47, 70], [2.2, 'off', 'a'], [2.4, 'off', 'b']]))
     cases.append(dict(name=f'{i}_repeat', params=dict(base(i, 'flam'), hold='none'), secs=3, events=[[0.01, 'on', 'a', 40, 100], [0.15, 'on', 'a2', 40, 90], [0.9, 'on', 'a3', 40, 80], [2.0, 'off', 'a'], [2.0, 'off', 'a2'], [2.1, 'off', 'a3']]))
     cases.append(dict(name=f'{i}_expr', params=dict(base(i, 'rub')), secs=3, events=[[0.0, 'expr', dict(press=0.2, bend=-0.5)], [0.01, 'on', 'a', 40, 100], [0.8, 'expr', dict(press=1)], [1.2, 'expr', dict(bend=0.8)], [1.3, 'on', 'b', 52, 90], [2.0, 'expr', dict(press=0, bend=0)], [2.3, 'off', 'a'], [2.4, 'off', 'b']]))
+# TONE: cutoff and resonance, fixed and swept while notes ring
+for i in ['bowl', 'framedrum', 'rainstick', 'tingsha']:
+    cases.append(dict(name=f'{i}_tone', params=dict(base(i, 'strike'), cutoff=0.35, reso=0.7), secs=2, events=[[0.01, 'on', 'a', 45, 110], [0.6, 'params', dict(cutoff=0.8, reso=0.2)], [1.0, 'params', dict(cutoff=1, reso=0)], [1.2, 'on', 'b', 52, 90], [1.8, 'off', 'a'], [1.9, 'off', 'b']]))
 cases.append(dict(name='repeat_off', params=dict(base('framedrum', 'strike'), repeat=0, hold='auto'), secs=2, events=[[0.01, 'on', 'a', 40, 100], [0.1, 'on', 'b', 40, 100], [1.5, 'off', 'a'], [1.5, 'off', 'b']]))
 print(json.dumps(cases))
