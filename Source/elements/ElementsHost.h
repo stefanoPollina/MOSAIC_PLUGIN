@@ -26,6 +26,7 @@ public:
     // expressive play: the mod wheel and aftertouch (pressure: the larger of the two) and pitch bend (POSITION)
     void modWheel (double v, double time);
     void aftertouch (double v, double time);
+    void breath (double v, double time);   // CC2, a breath controller: pressure too (the largest of wheel, aftertouch and breath)
     void bend (double v, double time);
     void panic();
     bool replaces() const { return solo.load(); }   // SOLO: Mosaic's own voices (and WAVE's and FORMULA's) do not start

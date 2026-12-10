@@ -25,7 +25,8 @@ Lab parseLab (const std::string& s)
     L.bus = ! (v["bus"].type == json::Value::Bool && ! v["bus"].b);
     const int i = instrumentIndex (v["inst"].strOr ("bowl")); L.p.inst = i < 0 ? 0 : i;
     const auto e = v["excite"].strOr ("strike");
-    L.p.excite = e == "flam" ? Flam : e == "roll" ? Roll : e == "rub" ? Rub : e == "scrape" ? Scrape : e == "breathe" ? Breathe : Strike;
+    L.p.excite = e == "flam" ? Flam : e == "roll" ? Roll : e == "rub" ? Rub : e == "scrape" ? Scrape : e == "breathe" ? Breathe
+        : e == "blow" ? Blow : e == "swell" ? Swell : e == "sigh" ? Sigh : e == "pulse" ? Pulse : e == "cascade" ? Cascade : Strike;
     const auto m = v["mallet"].strOr ("auto");
     L.p.mallet = m == "felt" ? 1 : m == "rubber" ? 2 : m == "wood" ? 3 : m == "hand" ? 4 : m == "finger" ? 5 : 0;
     L.p.force = num ("force", 0.45, 0, 1); L.p.rate = num ("rate", 0.5, 0, 1); L.p.octave = (int) std::floor (num ("octave", 0, -3, 2) + 0.5);
@@ -37,6 +38,9 @@ Lab parseLab (const std::string& s)
     L.p.level = num ("level", 0.8, 0, 1.5);
     L.p.cutoff = num ("cutoff", 1, 0, 1); L.p.reso = num ("reso", 0, 0, 1);
     L.p.holdT = num ("holdT", 0.5, 0.1, 2); L.p.repeatT = num ("repeatT", 0.2, 0.05, 0.5); L.p.pressDepth = num ("pressDepth", 1, 0, 2); L.p.bendDepth = num ("bendDepth", 1, 0, 2); L.p.voices = (int) std::max (1.0, std::min (8.0, std::floor (num ("voices", 6, 1, 8) + 0.5)));
+    // BREATH & AIR (trial 57)
+    L.p.air = num ("air", 0.5, 0, 1); L.p.overblow = num ("overblow", 0.5, 0, 1); L.p.vibrato = num ("vibrato", 0.2, 0, 1); L.p.vowel = num ("vowel", 0.35, 0, 1); L.p.growl = num ("growl", 0, 0, 1);
+    L.p.snap = v["snap"].truthy(); L.p.tonic = (int) std::floor (num ("tonic", -1, -1, 11) + 0.5);
     return L;
 }
 }
@@ -47,8 +51,8 @@ struct ElementsHost::Impl
     std::mutex pendMx; bool pendNew = false; Lab pend; std::string lastJson = "\x01";
     Lab lab; bool started = false;
     double out = 0, outA = 0; long long panicAt = -1;   // the page's output gain (setTargetAtTime 20 ms) and its panic 200 ms after off
-    struct Ev { long long frame; int type; uint32_t id; int note; double vel; bool on; };   // type 0 on, 1 off, 2 sustain, 3 wheel, 4 aftertouch, 5 bend (value in vel)
-    double wheel = 0, touch = 0;
+    struct Ev { long long frame; int type; uint32_t id; int note; double vel; bool on; };   // type 0 on, 1 off, 2 sustain, 3 wheel, 4 aftertouch, 5 bend, 6 CC2 breath (value in vel)
+    double wheel = 0, touch = 0, breathCC = 0;
     std::vector<Ev> q;
     struct Recent { int note; uint32_t id; double t; }; std::array<Recent, 128> recent {}; std::vector<uint32_t> alias;
     std::array<float, 128> L {}, R {};
@@ -95,6 +99,7 @@ void ElementsHost::noteOff (uint32_t id, double time)
 }
 void ElementsHost::modWheel (double v, double time) { if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 3, 0, 0, v, false }); }
 void ElementsHost::aftertouch (double v, double time) { if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 4, 0, 0, v, false }); }
+void ElementsHost::breath (double v, double time) { if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 6, 0, 0, v, false }); }
 void ElementsHost::bend (double v, double time) { if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 5, 0, 0, v, false }); }
 void ElementsHost::sustain (bool on, double time) { if (d->started && d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 2, 0, 0, 0, on }); }
 void ElementsHost::setMod (const double* off)
@@ -141,7 +146,7 @@ void ElementsHost::process (float* busL, float* busR, float* dryL, float* dryR, 
         if (k > pos) { D.core->render (D.L.data(), D.R.data(), pos, k - pos); pos = k; }
         if (e.type == 0) D.core->noteOn (e.id, e.note, e.vel); else if (e.type == 1) D.core->noteOff (e.id); else if (e.type == 2) D.core->sustain (e.on);
         else if (e.type == 5) D.core->setBend (e.vel);
-        else { (e.type == 3 ? D.wheel : D.touch) = std::max (0.0, std::min (1.0, e.vel)); D.core->setPressure (std::max (D.wheel, D.touch)); }
+        else { (e.type == 3 ? D.wheel : e.type == 6 ? D.breathCC : D.touch) = std::max (0.0, std::min (1.0, e.vel)); D.core->setPressure (std::max (std::max (D.wheel, D.touch), D.breathCC)); }
         ++used;
     }
     D.q.erase (D.q.begin(), D.q.begin() + (long) used);

@@ -5,11 +5,12 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 #include "ElementsTables.h"
 
 namespace mosaic::elements
 {
-enum ExciteMode { Strike = 0, Flam, Roll, Rub, Scrape, Breathe };
+enum ExciteMode { Strike = 0, Flam, Roll, Rub, Scrape, Breathe, Blow, Swell, Sigh, Pulse, Cascade };   // Blow .. Cascade: the breath cores (trial 57)
 // mallet: 0 auto (the instrument's own), 1 felt, 2 rubber, 3 wood, 4 hand, 5 finger
 struct Params
 {
@@ -18,7 +19,9 @@ struct Params
     // expressive play. hold: -2 auto (the instrument's own), -1 none, else the ExciteMode a held strike turns into. repeat: a quick re-strike rolls
     int hold = -2; bool repeat = true;
     double cutoff = 1, reso = 0;
-    double holdT = 0.5, repeatT = 0.2, pressDepth = 1, bendDepth = 1;   // HOLD TIME, ROLL WINDOW, PRESSURE and BEND DEPTH   // TONE: a resonant low-pass after the voices (cutoff 0..1 = 40 Hz .. 20 kHz)
+    double holdT = 0.5, repeatT = 0.2, pressDepth = 1, bendDepth = 1;
+    // BREATH & AIR: breath noise, register threshold, vibrato, didgeridoo mouth vowel and growl; SNAP to the minor pentatonic (tonic -1: the instrument's own)
+    double air = 0.5, overblow = 0.5, vibrato = 0.2, vowel = 0.35, growl = 0; bool snap = false; int tonic = -1;   // HOLD TIME, ROLL WINDOW, PRESSURE and BEND DEPTH   // TONE: a resonant low-pass after the voices (cutoff 0..1 = 40 Hz .. 20 kHz)
 };
 int holdAuto (int inst);   // the held gesture AUTO picks for an instrument (-1: none)
 int instrumentIndex (const std::string& id);   // -1 if unknown
@@ -61,11 +64,19 @@ private:
         bool part = false, pAll = false, pFirst = false; double pRate = 0, pBody = 0, pAmp = 0, hiss = 0, hA1 = 0, hA2 = 0, hOpen = 0, flutter = 0, rumble = 0, cluster = 0;
         int pMode = 0, clN = 0, clT = 0;   // pMode: 0 strike, 1 rub, 2 breathe, 3 roll
         double g1 = 0, g2 = 0, gd1 = 0, gd2 = 0, gNorm = 0, lc = 1, ls = 0;
+        // BREATH & AIR (ElementsBreath.cpp): the bore and jet delay lines (made once, in the constructor) and the breath core's state
+        bool ba = false, started = false; std::vector<double> bb, jb; int wi = 0, tick = 0, reg = 1, kick = 0, rel = -1, cN = 0;
+        long long gT = 0; double cCnt = 0;
+        double B = 0, Bt = 0, lp = 0, D = 0, J = 0, Dt = 2, Jt = 2, nl = 0, chA = 0, y1 = 0, y2 = 0, pb = 0, rx = 0, dx = 0, dy = 0, fa1 = 0, fa2 = 0, fb1 = 0, fb2 = 0;
+        double c1 = 0, c2 = 0, cPrev = 0, cLast = -1, cPer = 0, cf = 0, per0 = 100, vph = 0, gph = 0, pph = 0, vel = 0, tongue = 0, semi = 0, semiT = 0;
+        double fs = 440, Ts = 100, bias = 0, growl = 0, vw = 0, bpe = 0, bpd = 0, a = 0, g = 0, ta1 = 0, ta2 = 0, ta3 = 0, an = 0, airG = 0, turb = 0;
+        double lb1 = 0, lb2 = 0, gk = 0, gw = 0, hr = 0, fA1 = 0, fA2 = 0, fA3 = 0, fB1 = 0, fB2 = 0, fB3 = 0;
     };
     double sr; uint32_t rng; Params P; std::array<Voice, NV> voices; long long ageCount = 0, ver = 0; bool sustainOn = false;
     double w1c, w1s, w2c, w2s;
     long long t = 0; double pm = 1, press = 0, bendPos = 0;
-    double fc = 1, f1L = 0, f2L = 0, f1R = 0, f2R = 0; bool fOn = false;   // the sample clock; pressure's multiplier; bend's POSITION offset
+    double fc = 1, f1L = 0, f2L = 0, f1R = 0, f2R = 0; bool fOn = false;
+    std::array<uint64_t, 16> baIds {}; std::array<int, 16> baNotes {}, baInst {}; int baN = 0;   // the breath keys held, newest last   // the sample clock; pressure's multiplier; bend's POSITION offset
     Voice* alloc();
     double noteHz (const Instrument& I, int note) const;
     void tune (Voice& v);
@@ -73,5 +84,12 @@ private:
     void excNoise (Voice& v, int ex);
     void beginGesture (Voice& v, int g);
     void renderVoice (Voice& v, float* L, float* R, int off, int n);
+    // BREATH & AIR (ElementsBreath.cpp)
+    double baSemi (const Instrument& I, int note, Voice& v) const;
+    void baInit (Voice& v, const Instrument& I);
+    void baOn (uint64_t id, int note, double vel);
+    bool baOff (uint64_t id);
+    void baControl (Voice& v, const Instrument& I);
+    void baRender (Voice& v, float* L, float* R, int off, int n);
 };
 } // namespace mosaic::elements

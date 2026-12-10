@@ -22,3 +22,18 @@ takes it from 523 to 262 Hz), a held strike going on into its HOLD gesture, the 
 
 `plugin_page.py` (copy the built `ui/index.html` beside it as `new53.html`, with `../reopen/fakejuce.js`): the page in plugin mode
 sends the C++ the Elements settings in effect: a preset switches it on with its SPACE, Init switches it off, switched on by hand it stays.
+
+## Breath & Air (trial 57)
+Two cores in `ElementsBreath.cpp` (the page's BA block line for line): **air** (Native American flute, fujara, shakuhachi) and
+**lip** (didgeridoo, conch). The struck cores are untouched: `Core::noteOn / noteOff / tune / renderVoice / alloc / panic` only
+branch to the breath code for a breath instrument or voice. `ElementsTables.h` now carries each breath instrument's `Breath` spec.
+Only + - * / sqrt floor and the page's own sine, exp and atan are used, and CMakeLists turns FMA contraction off for the Elements
+sources (clang contracts by default on arm64), so the breath cores match the page bit for bit:
+
+    python3 make_cases_breath.py > cases_breath.json   # 91 cases: every gesture, overblowing up and down, snap and bends, slurs, chords, 30 random sets, struck <-> breath
+    g++ -std=c++17 -O2 -ffp-contract=off -I Source tests/elements/render_elements.cpp Source/elements/{ElementsCore,ElementsBreath}.cpp -o render_elements
+
+Result: 91 of 91 bit-identical. The 229 earlier cases are unchanged (154 bit-identical, worst -144 dB; the C++ renders of them are
+byte-for-byte what they were before this change). `host_test.cpp` adds: a blown note holds while the key is down and stops after;
+CC2 breath (host MIDI CC2 -> `ElementsHost::breath`; pressure is the largest of wheel, aftertouch and CC2); every breath
+instrument at 44.1 kHz; CPU about 0.4 % of one core per breath voice. `plugin_page.py` adds two breath presets reaching the C++.

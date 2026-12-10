@@ -42,6 +42,8 @@ Core::Core (double sampleRate, uint32_t seed) : sr (sampleRate), rng (seed ? see
 {
     w1c = std::cos (TAU * 0.7 * 32 / sr); w1s = std::sin (TAU * 0.7 * 32 / sr);
     w2c = std::cos (TAU * 1.9 * 32 / sr); w2s = std::sin (TAU * 1.9 * 32 / sr);
+    const size_t len = (size_t) std::ceil (sr / 12) + 8;   // BREATH & AIR: the longest bore (12 Hz), made once
+    for (auto& v : voices) { v.bb.assign (len, 0.0); v.jb.assign (len, 0.0); }
 }
 
 void Core::setParams (const Params& p)
@@ -50,6 +52,8 @@ void Core::setParams (const Params& p)
         || p.decay != P.decay || p.position != P.position || p.damp != P.damp || p.beat != P.beat || p.bendDepth != P.bendDepth;
     P = p; if (live) ++ver;
     pm = 1 + 1.5 * press * P.pressDepth;
+    // a breath gesture on a struck instrument plays its nearest struck gesture
+    if (! instruments()[(size_t) P.inst].hasBreath && P.excite >= Blow) P.excite = P.excite == Swell ? Rub : P.excite == Sigh ? Breathe : P.excite == Pulse || P.excite == Cascade ? Roll : Strike;
 }
 
 int Core::activeVoices() const { int n = 0; for (const auto& v : voices) if (v.active) ++n; return n; }
@@ -59,9 +63,9 @@ Core::Voice* Core::alloc()
     int count = 0; Voice* oldest = nullptr;
     for (auto& v : voices) if (v.active && ! (v.fade > 0)) { ++count; if (! oldest || v.age < oldest->age) oldest = &v; }
     if (count >= P.voices && oldest) oldest->fade = 1 - std::exp (-1 / (0.005 * sr));
-    for (auto& v : voices) if (! v.active) return &v;
+    for (auto& v : voices) if (! v.active) { v.ba = false; return &v; }
     Voice* any = nullptr; for (auto& v : voices) if (v.fade > 0 && (! any || v.age < any->age)) any = &v;
-    return any ? any : oldest;
+    Voice* r = any ? any : oldest; r->ba = false; return r;
 }
 
 double Core::noteHz (const Instrument& I, int note) const
@@ -72,6 +76,7 @@ double Core::noteHz (const Instrument& I, int note) const
 
 void Core::tune (Voice& v)
 {
+    if (v.ba) return;
     const auto& I = instruments()[(size_t) v.inst];
     const double fNote = noteHz (I, v.note), tuneR = fNote / (440 * std::pow (2.0, (60.0 - 69) / 12));
     const double tMul = std::pow (2.0, (P.decay - 0.5) * 4) * std::pow (2.0, (P.size - 0.5) * 2 * I.sizeDecay);
@@ -107,6 +112,7 @@ void Core::tune (Voice& v)
 
 void Core::noteOn (uint64_t id, int note, double vel)
 {
+    if (instruments()[(size_t) P.inst].hasBreath) { baOn (id, note, vel); return; }
     const auto& I = instruments()[(size_t) P.inst];
     const double v01 = clampd (vel / 127, 0, 1);
     Voice* vp = nullptr;
@@ -248,6 +254,7 @@ void Core::beginGesture (Voice& v, int g)
 void Core::release (Voice& v) { v.held = false; v.sustained = false; v.nTarget = 0; v.roll = false; v.holdLeft = 0; if (P.damp > 0) tune (v); }
 void Core::noteOff (uint64_t id)
 {
+    if (baOff (id)) return;
     for (auto& v : voices) if (v.active && v.id == id && v.held) { if (sustainOn) v.sustained = true; else release (v); }
 }
 void Core::sustain (bool on)
@@ -255,7 +262,7 @@ void Core::sustain (bool on)
     sustainOn = on;
     if (! on) for (auto& v : voices) if (v.active && v.sustained) release (v);
 }
-void Core::panic() { for (auto& v : voices) v.active = false; }
+void Core::panic() { baN = 0; for (auto& v : voices) v.active = false; }
 
 void Core::render (float* L, float* R, int off, int n)
 {
@@ -284,6 +291,7 @@ void Core::render (float* L, float* R, int off, int n)
 
 void Core::renderVoice (Voice& v, float* L, float* R, int off, int n)
 {
+    if (v.ba) { baRender (v, L, R, off, n); return; }
     const int N = v.n, G = v.ng;
     auto &re = v.re, &im = v.im, &c = v.c, &s = v.s, &gi = v.gi, &gn = v.gn, &gb = v.gb, &pl = v.pl, &pr = v.pr;
     auto& grp = v.grp; auto &gimp = v.gimp, &glp = v.glp, &ga = v.ga, &gx = v.gx;

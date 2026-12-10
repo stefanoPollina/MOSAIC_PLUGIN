@@ -403,6 +403,7 @@ void MosaicProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         else if (msg.isControllerOfType (1)) { Msg m; m.kind = Msg::Mod; m.value = msg.getControllerValue() / 127.0; m.time = t; handle (m, t); }
         else if (msg.isChannelPressure()) elements.aftertouch (msg.getChannelPressureValue() / 127.0, t);   // pressure on Elements' held gestures
         else if (msg.isAftertouch()) elements.aftertouch (msg.getAfterTouchValue() / 127.0, t);
+        else if (msg.isControllerOfType (2)) elements.breath (msg.getControllerValue() / 127.0, t);   // CC2: a breath controller blows Elements' breath instruments
         else if (msg.isControllerOfType (64)) { Msg m; m.kind = Msg::Sustain; m.on = msg.getControllerValue() >= 64; m.time = t; handle (m, t); }
         else if (msg.isAllNotesOff() || msg.isAllSoundOff()) { for (int n = 0; n < 128; ++n) while (downCount[(size_t) n] > 0) midiNoteOff (n, t); }
     }

@@ -19,4 +19,9 @@ with sync_playwright() as p:
     pg.click('.re-engine .re-row >> nth=0 >> button.switch >> nth=0'); time.sleep(1); pg.evaluate("() => window.MosaicElements.bridge.load('Acid Line')"); time.sleep(1.5); L = lab()
     ui = json.loads(pg.evaluate('() => window.__OUT.ui'))
     print(ok(L and L['on'] and ui.get('elementsLab', {}).get('on')), 'on by hand, then Acid Line: still on, and in the project state:', L and L['on'], ui.get('elementsLab', {}).get('on'))
+    # BREATH & AIR (trial 57): a breath preset reaches the C++ with its breath settings
+    pg.select_option('.re-inst select', 'fujara'); time.sleep(1.2); pg.click('.re-chip >> nth=0'); time.sleep(1.5); L = lab()
+    print(ok(L and L['on'] and L['inst'] == 'fujara' and L['excite'] == 'cascade' and 'air' in L and 'overblow' in L), 'fujara Rozfuk -> C++ gets elementsLab', {k: L.get(k) for k in ('inst', 'excite', 'air', 'overblow', 'vibrato', 'space')} if L else L)
+    pg.select_option('.re-inst select', 'naf'); time.sleep(1.2); pg.click('.re-chip >> nth=0'); time.sleep(1.5); L = lab()
+    print(ok(L and L['inst'] == 'naf' and L['snap'] is True and L['space'] == 'canyon'), 'Native Flute Canyon Call: SNAP on, CANYON', {k: L.get(k) for k in ('inst', 'snap', 'tonic', 'space')} if L else L)
     print('page errors:', errs); br.close()

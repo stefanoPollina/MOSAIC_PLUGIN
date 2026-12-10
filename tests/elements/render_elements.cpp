@@ -19,7 +19,7 @@ int main (int argc, char** argv)
             auto d = [&] (const char* k, double& x) { if (p[k].type == json::Value::Number) x = p[k].num; };
             if (p["inst"].type == json::Value::String) P.inst = elements::instrumentIndex (p["inst"].str);
             const std::string e = p["excite"].str, m = p["mallet"].str;
-            if (! e.empty()) P.excite = e == "flam" ? 1 : e == "roll" ? 2 : e == "rub" ? 3 : e == "scrape" ? 4 : e == "breathe" ? 5 : 0;
+            if (! e.empty()) P.excite = e == "flam" ? 1 : e == "roll" ? 2 : e == "rub" ? 3 : e == "scrape" ? 4 : e == "breathe" ? 5 : e == "blow" ? 6 : e == "swell" ? 7 : e == "sigh" ? 8 : e == "pulse" ? 9 : e == "cascade" ? 10 : 0;
             if (! m.empty()) P.mallet = m == "felt" ? 1 : m == "rubber" ? 2 : m == "wood" ? 3 : m == "hand" ? 4 : m == "finger" ? 5 : 0;
             d ("force", P.force); d ("rate", P.rate); d ("size", P.size); d ("material", P.material); d ("decay", P.decay); d ("position", P.position);
             d ("damp", P.damp); d ("beat", P.beat); d ("water", P.water); d ("level", P.level);
@@ -29,8 +29,10 @@ int main (int argc, char** argv)
             if (! hd.empty()) P.hold = hd == "none" ? -1 : hd == "roll" ? 2 : hd == "rub" ? 3 : hd == "scrape" ? 4 : hd == "breathe" ? 5 : -2;
             if (p["repeat"].type == json::Value::Number) P.repeat = p["repeat"].num != 0;
             if (p["cutoff"].type == json::Value::Number) P.cutoff = p["cutoff"].num;
+            if (p["snap"].type == json::Value::Number) P.snap = p["snap"].num != 0; else if (p["snap"].type == json::Value::Bool) P.snap = p["snap"].b;
+            if (p["tonic"].type == json::Value::Number) P.tonic = (int) p["tonic"].num;
             if (p["reso"].type == json::Value::Number) P.reso = p["reso"].num;
-            for (auto [k, d] : { std::pair<const char*, double*> { "holdT", &P.holdT }, { "repeatT", &P.repeatT }, { "pressDepth", &P.pressDepth }, { "bendDepth", &P.bendDepth } })
+            for (auto [k, d] : { std::pair<const char*, double*> { "holdT", &P.holdT }, { "repeatT", &P.repeatT }, { "pressDepth", &P.pressDepth }, { "bendDepth", &P.bendDepth }, { "air", &P.air }, { "overblow", &P.overblow }, { "vibrato", &P.vibrato }, { "vowel", &P.vowel }, { "growl", &P.growl } })
                 if (p[k].type == json::Value::Number) *d = p[k].num;
             return P;
         };

@@ -14,7 +14,8 @@ static std::string lab (const char* extra)
 {
     std::vector<std::pair<std::string, std::string>> kv = { { "on", "true" }, { "follow", "\"AB\"" }, { "mode", "\"solo\"" }, { "bus", "true" }, { "voices", "6" }, { "level", "0.8" },
         { "inst", "\"bowl\"" }, { "excite", "\"strike\"" }, { "mallet", "\"auto\"" }, { "force", "0.5" }, { "rate", "0.5" }, { "octave", "0" },
-        { "size", "0.5" }, { "material", "0.6" }, { "decay", "0.5" }, { "position", "0.5" }, { "damp", "0" }, { "beat", "0.5" }, { "water", "0" }, { "hold", "\"auto\"" }, { "repeat", "true" }, { "choke", "-1" } };
+        { "size", "0.5" }, { "material", "0.6" }, { "decay", "0.5" }, { "position", "0.5" }, { "damp", "0" }, { "beat", "0.5" }, { "water", "0" }, { "hold", "\"auto\"" }, { "repeat", "true" }, { "choke", "-1" },
+        { "air", "0.5" }, { "overblow", "0.5" }, { "vibrato", "0.2" }, { "vowel", "0.35" }, { "growl", "0" }, { "snap", "false" }, { "tonic", "-1" } };
     std::string e = extra; size_t i = 0;
     while ((i = e.find ("\"", i)) != std::string::npos)
     {
@@ -97,6 +98,35 @@ int main()
         }
         std::printf ("info  tail peaks: strike %.3f, strike->rub %.3f; rub %.3f, wheel %.3f, aftertouch %.3f\n", none, autoRub, rub0, rubW, rubT);
     }
+    }
+    {   // BREATH & AIR (trial 57) through the host: a blown note holds while the key is down and stops after; CC2 is breath; every breath instrument speaks
+        auto held = [&] (const char* extra, double cc2, double wheel, double rate) {
+            ElementsHost x; x.prepare (rate); x.setPatch (lab (extra)); long long fx = 0; float a[128] {}, b[128] {}, c[128] {}, d2[128] {}; x.process (a, b, c, d2, fx); fx += 128;
+            if (cc2 > 0) x.breath (cc2, fx / rate); if (wheel > 0) x.modWheel (wheel, fx / rate);
+            x.noteOn (5, 60, 100, 0, fx / rate); x.noteOn (6, 60, 100, 1, fx / rate);
+            play (x, rate, 0.5, fx); const double during = play (x, rate, 1.0, fx).bus;
+            x.noteOff (5, fx / rate); x.noteOff (6, fx / rate); play (x, rate, 3.0, fx); const double after = play (x, rate, 0.3, fx).bus;
+            return std::array<double, 3> { during, after, (double) x.activeVoices() }; };
+        const auto naf = held (",\"inst\":\"naf\",\"excite\":\"blow\"", 0, 0, 48000);
+        check (naf[0] > 0.05 && naf[1] == 0 && naf[2] == 0, "Native American flute: sounds while held, silent and no voices after release");
+        const auto quiet = held (",\"inst\":\"naf\",\"excite\":\"blow\",\"force\":0", 0, 0, 48000), cc = held (",\"inst\":\"naf\",\"excite\":\"blow\",\"force\":0", 0.9, 0, 48000), wh = held (",\"inst\":\"naf\",\"excite\":\"blow\",\"force\":0", 0, 0.9, 48000);
+        check (cc[0] > quiet[0] * 1.5 && std::abs (cc[0] - wh[0]) < 1e-9, "CC2 blows harder (as much as the mod wheel at the same value)");
+        std::printf ("info  breath: force 0 %.3f, CC2 0.9 %.3f, wheel 0.9 %.3f\n", quiet[0], cc[0], wh[0]);
+        for (const char* ins : { "fujara\",\"excite\":\"cascade", "shakuhachi\",\"excite\":\"sigh", "didgeridoo\",\"excite\":\"pulse", "conch\",\"excite\":\"swell" })
+        {
+            std::string e = std::string (",\"inst\":\"") + ins + "\""; const auto r1 = held (e.c_str(), 0, 0, 44100);
+            std::printf ("info  %s at 44.1 kHz: %.3f\n", e.c_str(), r1[0]); check (r1[0] > 0.02 && r1[2] == 0, "a breath instrument speaks at 44.1 kHz and ends");
+        }
+        {   // CPU: one breath voice for 10 s of audio
+            for (const char* ins : { "naf", "didgeridoo" })
+            {
+                std::string e = std::string (",\"inst\":\"") + ins + "\",\"excite\":\"blow\"";
+                ElementsHost x; x.prepare (48000); x.setPatch (lab (e.c_str())); long long fx = 0; play (x, 48000, 0.01, fx); x.noteOn (5, 48, 100, 0, fx / 48000.0);
+                const auto t0 = std::chrono::steady_clock::now(); play (x, 48000, 10, fx);
+                const double secs = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+                std::printf ("info  CPU %s (one voice, sounding %d): %.2f %% of one core\n", ins, x.activeVoices(), secs / 10 * 100);
+            }
+        }
     }
     std::printf ("%s\n", fails ? "SOME CHECKS FAILED" : "all checks pass"); return fails ? 1 : 0;
 }
