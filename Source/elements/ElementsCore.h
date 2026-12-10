@@ -22,8 +22,9 @@ struct Params
     double holdT = 0.5, repeatT = 0.2, pressDepth = 1, bendDepth = 1;
     // BREATH & AIR: breath noise, register threshold, vibrato, didgeridoo mouth vowel and growl; SNAP to the minor pentatonic (tonic -1: the instrument's own)
     double air = 0.5, overblow = 0.5, vibrato = 0.2, vowel = 0.35, growl = 0; bool snap = false; int tonic = -1;
-    // RHYTHMIC MOUTH (trial 58, didgeridoo): a step = vowel + 6 x voice + 24 x tongue; mDiv steps per beat (2 3 4 6); bpm: the SEQ's tempo
-    bool mouth = false; int mDiv = 4, mLen = 16; std::array<int, 16> mPat {}; double bpm = 120;   // HOLD TIME, ROLL WINDOW, PRESSURE and BEND DEPTH   // TONE: a resonant low-pass after the voices (cutoff 0..1 = 40 Hz .. 20 kHz)
+    // BREATH PHRASES (trial 59): up to 32 syllables at positions (beats) in a cycle; code = stroke + 10 x vowel + 90 x flags; bpm: the SEQ's tempo
+    bool mouth = false; double human = 0.5, bpm = 120, mCycle = 4; int mN = 0;
+    std::array<double, 32> mPos {}, mDur {}, mVel {}, mGl {}, mVox {}, mBend {}; std::array<int, 32> mCode {};   // HOLD TIME, ROLL WINDOW, PRESSURE and BEND DEPTH   // TONE: a resonant low-pass after the voices (cutoff 0..1 = 40 Hz .. 20 kHz)
 };
 int holdAuto (int inst);   // the held gesture AUTO picks for an instrument (-1: none)
 int instrumentIndex (const std::string& id);   // -1 if unknown
@@ -75,7 +76,9 @@ private:
         double c1 = 0, c2 = 0, cPrev = 0, cLast = -1, cPer = 0, cf = 0, per0 = 100, vph = 0, gph = 0, pph = 0, vel = 0, tongue = 0, semi = 0, semiT = 0;
         double fs = 440, Ts = 100, bias = 0, growl = 0, vw = 0, bpe = 0, bpd = 0, a = 0, g = 0, ta1 = 0, ta2 = 0, ta3 = 0, an = 0, airG = 0, turb = 0;
         double lb1 = 0, lb2 = 0, gk = 0, gw = 0, hr = 0, fA1 = 0, fA2 = 0, fA3 = 0, fB1 = 0, fB2 = 0, fB3 = 0;
-        int mStep = -1, syl = 0, acc = 0; double mv = 0, mvT = 0, sylE = 0, accE = 0, Bm = 1;   // the rhythmic mouth
+        // the phrase: the syllable sounding, its stroke, time, length, loudness, flags, toot register, glide, voice interval, bend; the voice, flutter, hum, formants
+        int pI = -1, pK = 0, pFl = 0, pTr = 0; double pCyc = -1e9, pT = 0, pDur = 0, pG = 1, pV = 0.85, pGl = 0.02, pVr = 0, pBT = 0, pB = 0, Bm = 1;
+        double vox = 0, fph = 0, hum = 0, hph = 0, hw = 0, f1c = 500, f2c = 1000, f1T = 500, f2T = 1000;
     };
     double sr; uint32_t rng; Params P; std::array<Voice, NV> voices; long long ageCount = 0, ver = 0; bool sustainOn = false;
     double w1c, w1s, w2c, w2s;
@@ -98,5 +101,6 @@ private:
     void baControl (Voice& v, const Instrument& I);
     void baRender (Voice& v, float* L, float* R, int off, int n);
     void mouthControl (Voice& v, const Instrument& I);
+    double bpHum (Voice& v);
 };
 } // namespace mosaic::elements

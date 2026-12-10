@@ -15,7 +15,7 @@ static std::string lab (const char* extra)
     std::vector<std::pair<std::string, std::string>> kv = { { "on", "true" }, { "follow", "\"AB\"" }, { "mode", "\"solo\"" }, { "bus", "true" }, { "voices", "6" }, { "level", "0.8" },
         { "inst", "\"bowl\"" }, { "excite", "\"strike\"" }, { "mallet", "\"auto\"" }, { "force", "0.5" }, { "rate", "0.5" }, { "octave", "0" },
         { "size", "0.5" }, { "material", "0.6" }, { "decay", "0.5" }, { "position", "0.5" }, { "damp", "0" }, { "beat", "0.5" }, { "water", "0" }, { "hold", "\"auto\"" }, { "repeat", "true" }, { "choke", "-1" },
-        { "air", "0.5" }, { "overblow", "0.5" }, { "vibrato", "0.2" }, { "vowel", "0.35" }, { "growl", "0" }, { "snap", "false" }, { "tonic", "-1" }, { "mouth", "false" }, { "mDiv", "4" }, { "mLen", "16" }, { "mPat", "[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]" } };
+        { "air", "0.5" }, { "overblow", "0.5" }, { "vibrato", "0.2" }, { "vowel", "0.35" }, { "growl", "0" }, { "snap", "false" }, { "tonic", "-1" }, { "mouth", "false" }, { "human", "0" }, { "mCycle", "1" }, { "mPos", "[0,0.5]" }, { "mDur", "[0.5,0.5]" }, { "mCode", "[1,0]" }, { "mVel", "[0.85,0.85]" }, { "mGl", "[0.006,0.045]" }, { "mVox", "[-99,-99]" }, { "mBend", "[0,0]" } };
     std::string e = extra; size_t i = 0;
     while ((i = e.find ("\"", i)) != std::string::npos)
     {
@@ -128,7 +128,7 @@ int main()
             }
         }
     }
-    {   // the rhythmic mouth (trial 58) through the host: the SEQ's clock (Clock anchor + step gates) moves the pattern; MOUTH off ignores it
+    {   // the breath phrase (trial 59) through the host: the SEQ's clock (Clock anchor + step gates) moves the pattern; MOUTH off ignores it
         auto run = [&] (const char* extra, double anchor) {
             ElementsHost x; x.prepare (48000); x.setPatch (lab (extra)); x.setTempo (120); long long fx = 0; play (x, 48000, 0.01, fx);
             x.noteOn (5, 36, 100, 0, fx / 48000.0); if (anchor > 0) x.seqClock (anchor);
@@ -136,11 +136,11 @@ int main()
                 if (anchor > 0) for (double g = anchor; g < 3; g += 0.125) if (g >= fx / 48000.0 && g < (fx + 128) / 48000.0) x.seqStep (g);   // 16th-note gates
                 x.process (a, b, c, d2, fx); fx += 128; out.insert (out.end(), a, a + 128); }
             return out; };
-        const char* stops = ",\"inst\":\"didgeridoo\",\"excite\":\"blow\",\"mouth\":true,\"mDiv\":2,\"mLen\":2,\"mPat\":[24,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]";
+        const char* stops = ",\"inst\":\"didgeridoo\",\"excite\":\"blow\",\"mouth\":true";   // the phrase 'Tuh .' twice a beat (the lab defaults)
         const auto free1 = run (stops, -1), seqA = run (stops, 0.31), seqB = run (stops, 0.31 + 0.125);
-        check (free1 != seqA && seqA != seqB, "MOUTH: the SEQ's clock moves the pattern (a later anchor shifts it)");
-        const char* off = ",\"inst\":\"didgeridoo\",\"excite\":\"blow\",\"mouth\":false,\"mDiv\":2,\"mLen\":2,\"mPat\":[24,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]";
-        check (run (off, -1) == run (off, 0.31), "MOUTH off: the SEQ's clock changes nothing");
+        check (free1 != seqA && seqA != seqB, "PHRASE: the SEQ's clock moves the phrase (a later anchor shifts it)");
+        const char* off = ",\"inst\":\"didgeridoo\",\"excite\":\"blow\",\"mouth\":false";
+        check (run (off, -1) == run (off, 0.31), "PHRASE off: the SEQ's clock changes nothing");
     }
     std::printf ("%s\n", fails ? "SOME CHECKS FAILED" : "all checks pass"); return fails ? 1 : 0;
 }

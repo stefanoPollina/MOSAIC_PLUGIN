@@ -54,10 +54,11 @@ void Core::setParams (const Params& p)
     P = p; if (live) ++ver;
     pm = 1 + 1.5 * press * P.pressDepth;
     // a breath gesture on a struck instrument plays its nearest struck gesture
-    // the rhythmic mouth: valid steps, the SEQ's tempo as beats per sample
-    if (P.mDiv != 2 && P.mDiv != 3 && P.mDiv != 4 && P.mDiv != 6) P.mDiv = 4;
-    P.mLen = P.mLen < 1 ? 1 : P.mLen > 16 ? 16 : P.mLen; for (auto& c : P.mPat) if (c < 0 || c >= 72) c = 0;
-    P.bpm = clampd (P.bpm, 20, 400); mInc = P.bpm / 60 / sr;
+    // the phrase: clamped as the page's setParams does; the SEQ's tempo as beats per sample
+    P.human = clampd (P.human, 0, 1); P.bpm = clampd (P.bpm, 20, 400); mInc = P.bpm / 60 / sr;
+    P.mN = P.mN < 0 ? 0 : P.mN > 32 ? 32 : P.mN; P.mCycle = clampd (P.mCycle, 0.25, 64);
+    for (int i = 0; i < P.mN; ++i) { const size_t k = (size_t) i; P.mPos[k] = clampd (P.mPos[k], 0, 64); P.mDur[k] = clampd (P.mDur[k], 0.01, 64); if (P.mCode[k] < 0 || P.mCode[k] >= 11520) P.mCode[k] = 0;
+        P.mVel[k] = clampd (P.mVel[k], 0, 1.5); P.mGl[k] = clampd (P.mGl[k], 0.001, 2); P.mVox[k] = clampd (P.mVox[k], -99, 24); P.mBend[k] = clampd (P.mBend[k], -12, 12); }
     if (! instruments()[(size_t) P.inst].hasBreath && P.excite >= Blow) P.excite = P.excite == Swell ? Rub : P.excite == Sigh ? Breathe : P.excite == Pulse || P.excite == Cascade ? Roll : Strike;
 }
 

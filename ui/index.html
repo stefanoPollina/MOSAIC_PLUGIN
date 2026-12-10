@@ -3782,12 +3782,21 @@ return {noteOn(e,id,n,vel,opts){if(!FE.on||!follows(opts&&opts.layer))return;con
 .re-mf span{overflow:hidden;text-overflow:ellipsis}.re-mf span:nth-child(2){text-align:center}.re-mf span:last-child{text-align:right}
 /*F{*//*BM*/
 .re-mouthrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.re-msel{background:#18191b;color:var(--re-text);border:1px solid var(--re-line);border-radius:4px;font:inherit;font-size:10px;letter-spacing:.08em;padding:3px 6px}
-.re-mgrid{display:grid;grid-template-columns:62px repeat(16,minmax(0,1fr));gap:3px;margin-top:8px;align-items:center}
-.re-mname{font-size:9.5px}
-.re-mcell{height:22px;padding:0;background:#18191b;color:var(--re-dim);border:1px solid var(--re-line);border-radius:3px;font:inherit;font-size:9px;letter-spacing:.04em;cursor:pointer;overflow:hidden;white-space:nowrap}
-.re-mcell.on{color:var(--re-acc);border-color:var(--re-acc)}
-.re-mcell.off{opacity:.3}
+.re-msel{background:#18191b;color:var(--re-text);border:1px solid var(--re-line);border-radius:4px;font:inherit;font-size:10px;letter-spacing:.08em;padding:3px 6px;max-width:220px}
+.re-hum{margin-left:auto}.re-hum .re-dials,.re-hum>*{transform:scale(.85);transform-origin:right center}
+.re-mtext{width:100%;box-sizing:border-box;margin-top:8px;background:#121315;color:var(--re-text);border:1px solid var(--re-line);border-radius:4px;padding:7px 9px;font:12px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em}
+.re-mtext:focus{outline:none;border-color:var(--re-acc)}
+.re-mkey{margin-top:5px;font-size:9.5px;letter-spacing:.04em;color:var(--re-dim);line-height:1.5}.re-mkey b{color:var(--re-text);font-weight:600}
+.re-mchips{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.re-mchip{display:inline-flex;flex-direction:column;align-items:center;min-width:44px;padding:3px 6px;border:1px solid var(--re-line);border-radius:4px;background:#18191b}
+.re-mchip b{font:600 11px ui-monospace,Menlo,monospace;color:var(--re-text)}.re-mchip small{font-size:8px;letter-spacing:.06em;color:var(--re-dim);white-space:nowrap}
+.re-mchip.g b{color:var(--re-dim);font-weight:400}.re-mchip.v b{color:var(--re-acc)}.re-mchip.t{border-color:var(--re-red)}.re-mchip.b{border-style:dashed}.re-mchip.s{opacity:.5}
+.re-mchip.now{border-color:var(--re-b);box-shadow:inset 0 -3px 0 var(--re-b)}
+.re-mnote{font-size:9.5px;color:var(--re-dim);margin-top:6px;min-height:12px}
+.re-mgrid{display:grid;grid-template-columns:52px repeat(var(--n),minmax(0,1fr));gap:2px;margin-top:4px;align-items:center}
+.re-mname{font-size:9px}
+.re-mcell{height:20px;padding:0;background:#18191b;color:var(--re-dim);border:1px solid var(--re-line);border-radius:3px;font:inherit;font-size:8.5px;letter-spacing:.02em;cursor:pointer;overflow:hidden;white-space:nowrap}
+.re-mcell.beat{border-left-color:#6a6d74}.re-mcell.on{color:var(--re-acc);border-color:var(--re-acc)}.re-mcell.hold{color:#6a6d74}
 .re-mcell.now{box-shadow:inset 0 -3px 0 var(--re-b)}
 .re-mouth h3.on{color:var(--re-acc)}
 .tabs [data-page="elements"]{position:relative}
@@ -3969,7 +3978,8 @@ return {noteOn(e,id,n,vel,opts){if(!FE.on||!follows(opts&&opts.layer))return;con
 /*F{*//*BA*/    Object.assign(this.p, BA_DEF); this.baIds = new Array(16).fill(null); this.baNotes = new Int32Array(16); this.baInst = new Array(16).fill(null); this.baN = 0;
     for (const v of this.voices) { v.ba = false; v.bb = new Float64Array(BA_LEN(sr)); v.jb = new Float64Array(BA_LEN(sr)); }
 /*}F*//*F{*//*BM*/
-    Object.assign(this.p, { mouth: 0, mDiv: 4, mLen: 16, bpm: 120 }); this.mPat = new Int32Array(16); this.mBeat = 0; this.mInc = 120 / 60 / sr; this.mSyncT = -1e12; this.mG0 = 0;
+    Object.assign(this.p, { mouth: 0, human: 0.5, bpm: 120 }); this.mPos = new Float64Array(32); this.mDur = new Float64Array(32); this.mCode = new Int32Array(32); this.mVel = new Float64Array(32); this.mGl = new Float64Array(32); this.mVox = new Float64Array(32); this.mBend = new Float64Array(32); this.mN = 0; this.mCycle = 4;
+    this.mBeat = 0; this.mInc = 120 / 60 / sr; this.mSyncT = -1e12; this.mG0 = 0;
 /*}F*/  }
   RECore.INSTRUMENTS = INSTRUMENTS; RECore.EXCITES = EXCITES; RECore.HOLDS = HOLDS; RECore.HOLD_AUTO = HOLD_AUTO; RECore.MALLETS = MALLET_NAMES; RECore.DEFAULT_PARAMS = DEFAULT_PARAMS;
 
@@ -4526,7 +4536,7 @@ return {noteOn(e,id,n,vel,opts){if(!FE.on||!follows(opts&&opts.layer))return;con
       off = baDeg(f) + fr * (baDeg(f + 1) - baDeg(f)) - v.rel;
     }
     const meri = A.meri && b < 0 ? (-b > 1 ? 1 : -b) : 0;
-    const semi = v.semi + off + droop + 0.1 * vib;
+    const semi = v.semi + off + droop + 0.1 * vib/*F{*//*BM*/ + (v.pB || 0)/*}F*/;
     const f1 = 440 * baExp2((semi - 69) / 12) / A.keyReg;
     const fsd = air ? r * f1 : (2 * r - 1) * f1;
     const fc = A.lp * baExp2((P.material - 0.5) * 2) * (1 - 0.45 * meri);
@@ -4578,7 +4588,7 @@ return {noteOn(e,id,n,vel,opts){if(!FE.on||!follows(opts&&opts.layer))return;con
       v.D += (v.Dt - v.D) * sm;
       rng = rngStep(rng); const nz = rng / 2147483648 - 1;
       v.nl += (nz - v.nl) * v.an;
-      const B = v.B/*F{*//*BM*/ * v.Bm/*}F*/, wi = v.wi, wp = wi === 0 ? Lb - 1 : wi - 1;
+      const B = v.B/*F{*//*BM*/ * v.Bm * bpHum(v)/*}F*/, wi = v.wi, wp = wi === 0 ? Lb - 1 : wi - 1;
       let s, o;
       if (air) {
         v.J += (v.Jt - v.J) * sm;
@@ -4658,64 +4668,182 @@ return {noteOn(e,id,n,vel,opts){if(!FE.on||!follows(opts&&opts.layer))return;con
   }
 
 /*}F*//*F{*//*BM*/
-  /* ---------------- RHYTHMIC MOUTH (trial 58): the didgeridoo's mouth and voice on a step pattern locked to Mosaic's SEQ tempo ----------------
-     MOUTH on: a pattern of up to 16 steps (8ths, triplets, 16ths or 16th triplets at the SEQ's BPM). Each step is one number,
-     vowel + 6 x voice + 24 x tongue:
-       vowel  0 hold, 1 oo, 2 oh, 3 ah, 4 eh, 5 ee         the mouth's formants glide there (~20 ms)
-       voice  0 none, 1 dah, 2 gah, 3 bark                  a sung / barked syllable: the voice swells and fades (and its own vowel when the step has none)
-       tongue 0 none, 1 stop, 2 push                        a tongue stop (the air nearly shut for ~35 ms: 'diddly') or a cheek push
-     The clock: with the SEQ playing, the page sends the beat at each downbeat (sync, sample-accurate); without it, the pattern starts
-     on the note. Only the didgeridoo has a mouth; with MOUTH off nothing here runs, so it renders exactly as before. */
-  const BM_DIVS = [2, 3, 4, 6];
-  const BM_SYL = [[0, 0, 0, 0], [1.5, 0.75, 0.11, 0.5], [1.26, 0.75, 0.11, 0.3], [2.38, 1.1, 0.07, 0.5]];   // bark: a yelp a minor tenth up, off the drone's harmonics   // [voice ratio to the drone, level, fade s, its vowel]
-  // silence: nothing renders, but the clock (and the beat) go on
-  RECore.prototype.idle = function (n) { this.t += n; this.mBeat += n * this.mInc; };
+  /* ---------------- BREATH PHRASES (trial 59): every breath instrument articulated like a drummer's bols ----------------
+     MOUTH on: a phrase of up to 32 syllables, each at a position (beats) in a cycle, played at the SEQ's tempo (locked to the SEQ
+     while it plays; from the note when it does not). Per syllable: a code (stroke + 10 x vowel + 90 x flags), a velocity, a glide (s),
+     a voice interval (semitones; -99: the instrument's own) and a bend (semitones).
+       stroke  0 none, 1 T, 2 D (tongue taps), 3 K, 4 G (throat stops with a bounce), 5 P, 6 B (cheek pops),
+               7 W, 8 Y (no stop: a glide in from oo / ee), 9 R (rolled tongue: a flutter)
+       vowel   0 hold, 1 oo, 2 oh, 3 aw, 4 uh, 5 ah, 6 eh, 7 ih, 8 ee   (the didgeridoo's mouth formants; elsewhere the breath's colour)
+       flags   1 voice (sung / hummed into it), 2 toot (overblown one register), 4 circular breath (a sniff, then a cheek push with a
+               small pitch rise), 8 hi-Q (a resonant formant with a quick upward 'bloop'), 16 silence, 32 FM (a harder voice),
+               64 max (a deeper flutter)
+     HUMANIZE: each syllable a little late (up to 35 ms at 60 BPM) and a little louder or softer, different every cycle but the same
+     every render (hashed, so the plugin matches). With MOUTH off nothing here runs: every instrument renders as in trial 57. */
+  const BP_MAX = 32;
+  // F1, F2 (Hz) of oo oh aw uh ah eh ih ee, and the start of a W (oo) or Y (ee) glide
+  const BP_F = [[300, 870], [500, 900], [570, 840], [340, 900], [730, 1090], [530, 1840], [350, 2000], [270, 2290]];
+  // strokes: [cut depth, cut held (s), reopens (s), surge, surge fades (s), glide in from (-1 none, else a vowel index)]
+  const BP_ST = [[0, 0, 0, 0, 0, -1], [0.95, 0.012, 0.004, 0.12, 0.03, -1], [0.8, 0.02, 0.01, 0.06, 0.04, -1], [1, 0.03, 0.008, 0.28, 0.06, -1],
+    [0.85, 0.035, 0.014, 0.16, 0.07, -1], [0.3, 0.008, 0.006, 0.5, 0.09, -1], [0.2, 0.01, 0.008, 0.3, 0.11, -1], [0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 7], [0, 0, 0, 0, 0, -1]];
+  // a number in 0..1 for syllable i in cycle c (salt: which use), the same in C++
+  function bpHash(i, c, salt) { let u = (Math.imul(i + 1, 0x9e3779b1) ^ Math.imul(c + 7, 0x85ebca6b) ^ salt) >>> 0; u = rngStep(rngStep(u)); return u / 4294967296; }
+  // the hum of a voice into a flute, per sample (1 when there is none, so nothing changes)
+  function bpHum(v) { if (!(v.hum > 0)) return 1; v.hph += v.hw; if (v.hph > BA_PI) v.hph -= BA_TAU; return 1 + v.hum * baSin(v.hph); }
+  RECore.prototype.idle = function (n) { this.t += n; this.mBeat += n * this.mInc; };   // silence: nothing renders, but the clock goes on
   RECore.prototype.mouthSync = function (beat) { this.mBeat = num(beat, this.mBeat); this.mSyncT = this.t; };
   {
     const R0 = RECore.prototype, sp = R0.setParams, ren = R0.render, ini = R0.baInit, ctl = R0.baControl, brn = R0.baRender;
     R0.setParams = function (p) {
       sp.call(this, p); p = p || {}; const q = this.p;
       if (p.mouth !== undefined) q.mouth = p.mouth ? 1 : 0;
-      const d = Math.round(num(p.mDiv, q.mDiv)); q.mDiv = BM_DIVS.indexOf(d) >= 0 ? d : 4;
-      q.mLen = clamp(Math.round(num(p.mLen, q.mLen)), 1, 16);
-      if (p.mPat && p.mPat.length) for (let i = 0; i < 16; i++) { const c = Math.round(num(p.mPat[i], 0)); this.mPat[i] = c >= 0 && c < 72 ? c : 0; }
+      q.human = clamp(num(p.human, q.human), 0, 1);
       q.bpm = clamp(num(p.bpm, q.bpm), 20, 400); this.mInc = q.bpm / 60 / this.sr;
+      if (p.mPos && p.mDur && p.mCode) {
+        let n = 0; const g = (a, i, d) => (a && a.length > i ? num(a[i], d) : d);
+        for (let i = 0; i < BP_MAX && i < p.mPos.length; i++) {
+          const c = Math.round(num(p.mCode[i], 0));
+          this.mPos[n] = clamp(num(p.mPos[i], 0), 0, 64); this.mDur[n] = clamp(num(p.mDur[i], 0.25), 0.01, 64); this.mCode[n] = c >= 0 && c < 11520 ? c : 0;
+          this.mVel[n] = clamp(g(p.mVel, i, 0.85), 0, 1.5); this.mGl[n] = clamp(g(p.mGl, i, 0.02), 0.001, 2);
+          this.mVox[n] = clamp(g(p.mVox, i, -99), -99, 24); this.mBend[n] = clamp(g(p.mBend, i, 0), -12, 12); n++;
+        }
+        this.mN = n; this.mCycle = clamp(num(p.mCycle, 4), 0.25, 64);
+      }
     };
     R0.render = function (L, R, off, n) { const r = ren.call(this, L, R, off, n); this.mBeat += n * this.mInc; return r; };
     R0.baInit = function (v, I) {
       ini.call(this, v, I);
-      v.mStep = -1; v.mv = this.p.vowel; v.mvT = this.p.vowel; v.syl = 0; v.sylE = 0; v.acc = 0; v.accE = 0;
-      if (this.p.mouth && I.ba.mouth && this.t - this.mSyncT > 2 * this.sr) this.mBeat = 0;   // no SEQ clock: the pattern starts on the note
+      v.pI = -1; v.pCyc = -1e9; v.pK = 0; v.pT = 0; v.pDur = 0; v.pG = 1; v.pV = 0.85; v.pFl = 0; v.pTr = 0; v.pGl = 0.02; v.pVr = 0; v.pBT = 0; v.pB = 0;
+      v.vox = 0; v.fph = 0; v.hum = 0; v.hph = 0; v.hw = 0; v.f1c = 500; v.f2c = 1000; v.f1T = 500; v.f2T = 1000;
+      if (this.p.mouth && this.t - this.mSyncT > 2 * this.sr) this.mBeat = 0;   // no SEQ clock: the phrase starts on the note
     };
     R0.baRender = function (v, L, R, off, n) { this.mG0 = v.gT; return brn.call(this, v, L, R, off, n); };
     R0.baControl = function (v, I) {
       ctl.call(this, v, I);
       const P = this.p, A = I.ba;
-      if (!P.mouth || !A.mouth) return;
-      const sr = this.sr, dt = 32 / sr;
-      // where the pattern is at this sample
-      const beat = this.mBeat + (v.gT - this.mG0) * this.mInc, k = Math.floor(beat * P.mDiv), step = ((k % P.mLen) + P.mLen) % P.mLen;
-      if (step !== v.mStep) {
-        v.mStep = step; const c = this.mPat[step], vo = c % 6, sy = Math.floor(c / 6) % 4, ac = Math.floor(c / 24) % 3;
-        if (sy > 0) { v.syl = sy; v.sylE = 1; if (vo === 0) v.mvT = BM_SYL[sy][3]; }
-        if (vo > 0) v.mvT = (vo - 1) / 4;
-        if (ac > 0) { v.acc = ac; v.accE = 1; }
+      if (!P.mouth || this.mN === 0) return;
+      const sr = this.sr, dt = 32 / sr, air = A.kind === 'air';
+      // where the phrase is: the last syllable whose (humanised) start has passed
+      const beat = this.mBeat + (v.gT - this.mG0) * this.mInc, cyc = Math.floor(beat / this.mCycle), c = beat - cyc * this.mCycle;
+      let idx = -1;
+      for (let i = 0; i < this.mN; i++) if (this.mPos[i] + bpHash(i, cyc, 0x51) * P.human * 0.035 <= c) idx = i;
+      if (idx >= 0 && (idx !== v.pI || cyc !== v.pCyc)) {
+        const code = this.mCode[idx], st = code % 10, vo = Math.floor(code / 10) % 9, fl = Math.floor(code / 90) % 128;
+        v.pK = st; v.pT = 0; v.pDur = this.mDur[idx] * 60 / P.bpm; v.pFl = fl; v.pV = this.mVel[idx]; v.pGl = this.mGl[idx]; v.pBT = this.mBend[idx];
+        v.pG = (0.25 + 0.85 * v.pV) * (1 + (bpHash(idx, cyc, 0xa7) * 2 - 1) * 0.3 * P.human);
+        v.pVr = this.mVox[idx] > -90 ? baExp2(this.mVox[idx] / 12) : 0;   // the voice's interval above the note (0: the instrument's own)
+        const from = BP_ST[st][5];
+        if (from >= 0) { v.f1c = BP_F[from][0]; v.f2c = BP_F[from][1]; }
+        if (vo > 0) { v.f1T = BP_F[vo - 1][0]; v.f2T = BP_F[vo - 1][1]; }
+        v.pTr = (fl & 2) && v.reg < A.regs[1] ? v.reg + 1 : 0;   // a toot: one register up for the syllable
       }
-      v.mv += (v.mvT - v.mv) * (1 - baExp(-dt / 0.02));
-      if (v.syl > 0) { v.sylE *= baExp(-dt / BM_SYL[v.syl][2]); if (v.sylE < 1e-4) { v.sylE = 0; v.syl = 0; } }
-      if (v.acc > 0) { v.accE *= baExp(-dt / (v.acc === 1 ? 0.035 : 0.09)); if (v.accE < 1e-4) { v.accE = 0; v.acc = 0; } }
-      // the tongue and the cheeks on the breath itself (at once, not through its swell); a bark pushes too
-      const bm = (v.acc === 1 ? 1 - 0.95 * v.accE : v.acc === 2 ? 1 + 0.5 * v.accE : 1) * (v.syl === 3 ? 1 + 0.25 * v.sylE : 1);
-      v.Bm += (bm - v.Bm) * (1 - baExp(-dt / (bm < v.Bm ? 0.004 : 0.008)));   // the tongue closes in ~4 ms and lets go in ~8 (no click)
-      // the voice: louder of the GROWL knob and the syllable, at its own interval above the drone
-      if (v.syl > 0) { const s = BM_SYL[v.syl], lv = v.sylE * s[1]; if (lv > v.growl) v.growl = lv; v.gw = v.gw / 1.5 * s[0]; }
-      // the mouth's formants at the pattern's vowel (the same filters as VOWEL)
-      const x = v.mv * 4, i0 = Math.floor(x) > 3 ? 3 : Math.floor(x), fr = x - i0, V0 = BA_VOWELS[i0], V1 = BA_VOWELS[i0 + 1];
-      const F1 = V0[0] + fr * (V1[0] - V0[0]), F2 = V0[1] + fr * (V1[1] - V0[1]);
-      const g1 = baTan(BA_PI * F1 / sr), g2 = baTan(BA_PI * F2 / sr), k1 = 1 / 5, k2 = 1 / 8;
-      v.fA1 = 1 / (1 + g1 * (g1 + k1)); v.fA2 = g1 * v.fA1; v.fA3 = g1 * v.fA2; v.fB1 = 1 / (1 + g2 * (g2 + k2)); v.fB2 = g2 * v.fB1; v.fB3 = g2 * v.fB2;
+      if (idx !== v.pI || cyc !== v.pCyc) { v.pI = idx; v.pCyc = cyc; }
+      // a stroke lasts at least about the bore's own period (a low drone needs a longer stop to be heard): x1 above 125 Hz, up to x3
+      const T0 = air ? v.per0 / sr : 2 * v.per0 / sr, kf = T0 / 0.008 < 1 ? 1 : T0 / 0.008 > 3 ? 3 : T0 / 0.008;
+      const S = BP_ST[v.pK], t = v.pT, h1 = S[1] * kf, h2 = S[2] * kf, dep = S[0] * (v.pV < 0.5 ? 0.5 + v.pV : 1) * (air ? 1 : 0.75);   // ghosts cut lighter; lips are only nicked (a full stop would kill the buzz)
+      let m = 1;
+      if (S[0] > 0) m = t < h1 ? 1 - dep : 1 - dep * baExp(-(t - h1) / h2);
+      if (S[3] > 0 && t >= h1) m += S[3] * v.pG * baExp(-(t - h1) / (S[4] * kf));
+      if (v.pK === 9 && t < v.pDur) { v.fph += dt * 28; v.fph -= Math.floor(v.fph); m *= 1 - ((v.pFl & 64) ? 0.85 : 0.55) * (0.5 - 0.5 * baCos(BA_TAU * v.fph)); }
+      let rise = 0;
+      if (v.pFl & 4) { const s0 = 0.55 * v.pDur; if (t >= s0 && t < s0 + 0.045) m *= 0.45; else if (t >= s0 + 0.045) { const e = baExp(-(t - s0 - 0.045) / 0.1); m += 0.2 * e; rise = 0.4 * e; } }   // the sniff, then the cheeks (+40 cents)
+      if ((v.pFl & 16) && t < v.pDur) m = 0.02;   // [Silence]
+      m *= 1 + (v.pG - 1) * (t < v.pDur ? 1 : baExp(-(t - v.pDur) / 0.05));   // the syllable's own loudness (velocity, humanize)
+      v.Bm += (m - v.Bm) * (1 - baExp(-dt / (m < v.Bm ? 0.0025 : 0.005)));
+      v.pT = t + dt;
+      if (v.pTr > 0 && t < v.pDur) { const th = A.up[v.pTr - 1 - A.regs[0]] * baExp2((P.overblow - 0.5) * 1.5) * 1.04; if (v.Bt > 0 && v.Bt < th) v.Bt = th; }
+      // a bend (and the cheek push's small rise), into the pitch at the next control step
+      v.pB += ((t < v.pDur ? v.pBT : 0) + rise - v.pB) * (1 - baExp(-dt / 0.12));
+      // the voice: sung into the horn (the didgeridoo's and conch's growl, at its interval), hummed into a flute
+      const vt = (v.pFl & 1) && t < v.pDur ? ((v.pFl & 32) ? 0.9 : 0.55) * v.pG : 0; v.vox += (vt - v.vox) * (1 - baExp(-dt / (vt > v.vox ? 0.015 : 0.04)));
+      // the formants glide to the syllable's vowel
+      const ga = 1 - baExp(-dt / v.pGl); v.f1c += (v.f1T - v.f1c) * ga; v.f2c += (v.f2T - v.f2c) * ga;
+      const br = (v.f2c - 870) / 1420, col = br < 0 ? 0 : br > 1 ? 1 : br;   // how bright the mouth is (oo 0 .. ee 1)
+      if (air) {
+        v.hum = 0.35 * v.vox; let fh = (v.fs * 0.5 < 80 ? 80 : v.fs * 0.5 > 300 ? 300 : v.fs * 0.5) * (v.pVr > 0 ? v.pVr : 1); if (fh > 600) fh = 600; v.hw = BA_TAU * fh / sr;
+        v.bias += (col - 0.45) * 0.25;   // the mouth's shape on the jet: brighter towards ee
+      } else { if (v.vox > v.growl) v.growl = v.vox; if (v.pVr > 0) v.gw = v.gw / 1.5 * v.pVr; }   // the horn's voice: a fifth up, or the syllable's interval
+      v.an = 1 - baExp(-BA_TAU * A.airLp * baExp2((col - 0.5) * 2) / sr);   // the breath's colour follows the vowel
+      if (A.mouth) {   // the didgeridoo's mouth formants; hi-Q: a resonant F2 with a quick upward bloop
+        const hq = (v.pFl & 8) && t < v.pDur, F1 = v.f1c, F2 = v.f2c + (hq ? 400 * (1 - baExp(-t / 0.04)) : 0);
+        const g1 = baTan(BA_PI * F1 / sr), g2 = baTan(BA_PI * (F2 < 0.45 * sr ? F2 : 0.45 * sr) / sr), k1 = 1 / 5, k2 = hq ? 1 / 28 : 1 / 8;
+        v.fA1 = 1 / (1 + g1 * (g1 + k1)); v.fA2 = g1 * v.fA1; v.fA3 = g1 * v.fA2; v.fB1 = 1 / (1 + g2 * (g2 + k2)); v.fB2 = g2 * v.fB1; v.fB3 = g2 * v.fB2;
+      }
     };
   }
+
+  /* DIDJ-SPEAK, the notation. Syllables are split by spaces, - or , and grouped by |.
+     RHYTHM 'beats': each | group fills one beat (2 = 8ths, 3 = triplets, 4 = 16ths); 'steps': every syllable is one step of 1/div beat
+     (| only groups them: 3 + 2 + 2 is a 7-step cycle, which turns against 4/4).
+     A syllable: an optional stroke (t d k g p b w y; rr.. = r), then its vowel (ee, ih/i, ah/a, aw, oo/u, oh/o, eh/e, uh); unknown
+     letters are skipped (Dith = D + ih, dhu = D + oo, BUK = B + oo). ALL CAPITALS = voice (Tuh is a word, TUH is sung); ! = toot;
+     * or ^ = circular breath. Loudness: lower case 55 % (ghost), Title or CAPS 85 %, * or ! 95 %, or (NN%). Glide: 6 ms after T/D,
+     8 ms K/G, 12 ms P/B, 45 ms otherwise (W, Y, a bare vowel, R); ~ or ~~~ holds the last syllable a slot and stretches the next
+     glide x2.5; (long) doubles it. . or _ is a rest; [Silence] stops the sound. Annotations in ( ): (root) (+m3) (+3) (+4th) (+5th)
+     (+m7) (+8ve) (+N) the voice's interval; (bend up) +3, (bend down) -5, (bend +N); (hold) keeps the last bend; (hi-Q); (FM);
+     (vocal) = voiced; (max) a deeper flutter; (NN%) loudness. Returns the syllables (positions and lengths in beats) and the cycle. */
+  const BP_STK = { t: 1, d: 2, k: 3, g: 4, p: 5, b: 6, w: 7, y: 8, r: 9 };
+  const BP_IV = { root: 0, '+m3': 3, '+3': 4, '+m3rd': 3, '+3rd': 4, '+4th': 5, '+4': 5, '+5th': 7, '+5': 7, '+m7': 10, '+7': 11, '+8ve': 12, '+oct': 12 };
+  function bpVowel(w) {
+    if (w.indexOf('ee') >= 0) return 8;
+    if (w.indexOf('ih') >= 0 || w[0] === 'i') return 7;
+    if (w.indexOf('ah') >= 0 || w[0] === 'a' && w[1] !== 'w') return 5;
+    if (w.indexOf('aw') >= 0) return 3;
+    if (w.indexOf('oo') >= 0) return 1;
+    if (w.indexOf('oh') >= 0 || w[0] === 'o') return 2;
+    if (w.indexOf('eh') >= 0 || w[0] === 'e') return 6;
+    if (w.indexOf('uh') >= 0) return 4;
+    if (w.indexOf('u') >= 0) return 1;
+    if (w.indexOf('o') >= 0) return 2;
+    if (w.indexOf('a') >= 0) return 5;
+    if (w.indexOf('e') >= 0) return 6;
+    if (w.indexOf('i') >= 0) return 7;
+    return 0;
+  }
+  function parsePhrase(text, mode, div) {
+    const out = { pos: [], dur: [], code: [], vel: [], gl: [], vox: [], bend: [], syl: [], cycle: 1, steps: 0 };
+    const steps = mode === 'steps', dv = div === 2 || div === 3 || div === 4 || div === 6 || div === 8 || div === 1 ? div : 2;
+    let s = String(text == null ? '' : text).replace(/\(([^)]*)\)/g, (m, a) => '(' + a.trim().replace(/\s+/g, '_').replace(/[-,|]/g, (c) => ({ '-': '\u0001', ',': '\u0002', '|': '\u0003' })[c]) + ')').replace(/\[([^\]]*)\]/g, (m, a) => '[' + a.trim().replace(/\s+/g, '_') + ']');
+    s = s.replace(/\s+\(/g, '(');
+    const beats = s.split('|');
+    let nextGl = 1, lastBend = 0, k0 = 0;
+    beats.forEach((b, bi) => {
+      const toks = b.replace(/[-,]/g, ' ').trim().split(/\s+/).filter(Boolean), n = toks.length || 1;
+      toks.forEach((tk, k) => {
+        const slot = steps ? 1 / dv : 1 / n, pos = steps ? (k0 + k) / dv : bi + k / n;
+        if (/^~+$/.test(tk)) { if (out.dur.length) { out.dur[out.dur.length - 1] += slot; out.syl[out.syl.length - 1].dur += slot; } nextGl = 2.5; return; }
+        if (tk === '.' || tk === '_' || out.pos.length >= BP_MAX) return;
+        const anns = []; let base = tk.replace(/\(([^)]*)\)/g, (m, a) => { anns.push(a.toLowerCase().replace(/\u0001/g, '-').replace(/\u0002/g, ',').replace(/\u0003/g, '|')); return ''; });
+        const silence = /^\[silence\]$/i.test(base);
+        const letters = base.replace(/[^A-Za-z]/g, ''), low = letters.toLowerCase();
+        const caps = letters.length > 0 && letters === letters.toUpperCase() && (letters.length > 1 || /[AEIOU]/.test(letters));
+        const voice = !silence && (caps || anns.indexOf('vocal') >= 0), toot = base.indexOf('!') >= 0, breath = /[*^]/.test(base);
+        let st = 0, w = low;
+        if (silence) w = '';
+        else if (/^rr/.test(w) || /^r+$/.test(w)) { st = 9; w = w.replace(/^r+/, ''); }
+        else { while (w && !BP_STK[w[0]] && !/[aeiou]/.test(w[0])) w = w.slice(1); if (w && BP_STK[w[0]] && !/[aeiou]/.test(w[0])) { st = BP_STK[w[0]]; w = w.slice(1); } }
+        const vo = silence ? 0 : bpVowel(w.replace(/^[^aeiou]+/, '') || w);
+        let vel = breath || toot ? 0.95 : caps ? 0.85 : letters && letters === low ? 0.55 : 0.85, vox = -99, bend = 0, hiq = false, fm = false, max = false, gl = st === 1 || st === 2 ? 0.006 : st === 3 || st === 4 ? 0.008 : st === 5 || st === 6 ? 0.012 : 0.045;
+        anns.forEach((a) => {
+          let m;
+          if ((m = /^(\d+)%$/.exec(a))) vel = Math.min(1.5, +m[1] / 100);
+          else if (BP_IV[a] !== undefined) vox = BP_IV[a];
+          else if ((m = /^([+-]\d+)$/.exec(a))) vox = +m[1];
+          else if (a === 'bend_up') bend = 3; else if (a === 'bend_down') bend = -5; else if ((m = /^bend_?([+-]?\d+)$/.exec(a))) bend = +m[1];
+          else if (a === 'hold') bend = lastBend; else if (a === 'hi-q' || a === 'hiq') hiq = true; else if (a === 'fm') fm = true; else if (a === 'max') max = true; else if (a === 'long') gl *= 2;
+        });
+        if (silence) vel = 0;
+        gl *= nextGl; nextGl = 1; lastBend = bend;
+        const fl = (voice ? 1 : 0) | (toot ? 2 : 0) | (breath ? 4 : 0) | (hiq ? 8 : 0) | (silence ? 16 : 0) | (fm ? 32 : 0) | (max ? 64 : 0);
+        out.pos.push(pos); out.dur.push(slot); out.code.push(st + 10 * vo + 90 * fl); out.vel.push(vel); out.gl.push(+gl.toFixed(4)); out.vox.push(vox); out.bend.push(bend);
+        out.syl.push({ text: tk.replace(/\u0001/g, '-').replace(/\u0002/g, ',').replace(/\u0003/g, '|'), pos, dur: slot, st, vo, voice, toot, breath, hiq, silence, fm, max, vel, vox, bend, ann: anns });
+      });
+      k0 += toks.length;
+    });
+    out.steps = k0; out.cycle = steps ? Math.max(1, k0) / dv : Math.max(1, beats.length);
+    return out;
+  }
+  RECore.parsePhrase = parsePhrase; RECore.BP = { STROKES: ['', 'T', 'D', 'K', 'G', 'P', 'B', 'W', 'Y', 'R'], VOWELS: ['', 'OO', 'OH', 'AW', 'UH', 'AH', 'EH', 'IH', 'EE'] };
 
 /*}F*/  /* ---------------- AudioWorklet ---------------- */
   if (typeof AudioWorkletProcessor !== 'undefined' && typeof registerProcessor === 'function') {
@@ -4841,20 +4969,52 @@ window.__RE_DSP_SRC = document.getElementById('elements-dsp').textContent;
 /*F{*//*BA*/
   Object.assign(DEF, { air: 0.5, overblow: 0.5, vibrato: 0.2, vowel: 0.35, growl: 0, snap: false, tonic: -1 });
 /*}F*//*F{*//*BM*/
-  /* RHYTHMIC MOUTH (trial 58): the didgeridoo's mouth on a step pattern at the SEQ's tempo. A step = vowel + 6 x voice + 24 x tongue
-     (vowel 0 hold, 1 oo .. 5 ee; voice 0 -, 1 dah, 2 gah, 3 bark; tongue 0 -, 1 stop, 2 push). */
-  const MC = (v, s, a) => (v || 0) + 6 * (s || 0) + 24 * (a || 0);
-  const PAD16 = (a) => Array.from({ length: 16 }, (_, i) => (i < a.length ? a[i] : 0));
-  const MOUTHS = {
-    'Wah Wah': { div: 2, len: 4, pat: [MC(1), MC(3), MC(1), MC(3)] },
-    'Oo Ee Ah': { div: 4, len: 8, pat: [MC(1), 0, MC(5), 0, MC(3), 0, MC(5), 0] },
-    'Diddly': { div: 4, len: 8, pat: [MC(1, 0, 1), MC(0, 0, 1), 0, MC(0, 0, 1), MC(3, 0, 1), 0, MC(0, 0, 1), 0] },
-    'Dingo Bark': { div: 4, len: 16, pat: [MC(1, 3), 0, 0, 0, 0, 0, MC(0, 0, 1), 0, MC(3), 0, MC(0, 0, 1), 0, MC(1, 0, 2), 0, 0, 0] },
-    'Kookaburra': { div: 4, len: 8, pat: [MC(5, 1), 0, MC(3, 2), 0, MC(5, 1), MC(5, 1), MC(3, 2), 0] },
-    'Gallop': { div: 3, len: 6, pat: [MC(1, 0, 2), MC(0, 0, 1), MC(0, 0, 1), MC(3, 0, 2), MC(0, 0, 1), MC(0, 0, 1)] }
-  };
-  Object.keys(MOUTHS).forEach((k) => { MOUTHS[k].pat = PAD16(MOUTHS[k].pat); });
-  Object.assign(DEF, { mouth: false, mName: 'Wah Wah', mDiv: 2, mLen: 4, mPat: MOUTHS['Wah Wah'].pat.slice() });
+  /* BREATH PHRASES (trial 59): Didj-Speak phrases for every breath instrument (the notation: elements-dsp.js parsePhrase).
+     for: 'lip' (didgeridoo, conch), 'air' (the flutes), 'all'. mode 'beats': each | group is a beat; 'steps': each syllable a step of 1/div beat. */
+  const PH = (name, text, o) => Object.assign({ name, text, mode: 'beats', div: 2, for: 'lip' }, o || {});
+  const PHRASES = [
+    PH('Didj-Speak Groove', 'Tuh - kuh - WEE | Duh - guh - BAH* | Tuh - KAH! - duh | WOO - rrr - GOH*', { div: 3 }),
+    PH('Trance Pump', 'Tuh - kuh - BAH* | Tuh - kuh - WEE | Tuh - kuh - BAH* | Duh - KAH! - guh', { div: 3 }),
+    PH('Meditative Drone', 'WOO ~~~ ooh | WAH ~~~ EE | WOH ~~~ GOH* | rrr ~~~ UUU', { div: 3 }),
+    PH('Yolngu Gallop', 'Dith - dhu - BUK* | Dith - dhu - GAH | Dith - dhu - KAH!', { div: 3 }),
+    PH('Arnhem Gallop', 'Dith - dhu - GOH* | Dith - dhu - WEE | Dith - dhu - KAH! | rrr - WAH - BUH*', { div: 3 }),
+    PH('Psy-Trance Engine', 'duh - kuh - tuh - kuh | BAH* - kuh - tuh - WEE | duh - kuh - tuh - kuh | BAH* - KAH! - tuh - guh', { div: 4 }),
+    PH('Subterranean Dub', 'WOO ~~~ WAH | Duh - KAH! - guh | WEE ~~~ YOH | RRR - BUH*', { div: 3 }),
+    PH('5/4 Hypnosis', 'Tuh - WEE | Duh - GOH* | Tuh - kuh - KAH! | WOO ~~~ | RRR - BAH*', { div: 6 }),
+    PH('Tabla Rupak 7/8', 'Tuh - kuh - WEE | Duh - BAH* | Duh - KAH!', { mode: 'steps', div: 2 }),
+    PH('Machine Gun Toots', 'KAH! - tuh - KAH! - guh | BAH* - KAH! - rrr - WEE!', { div: 4 }),
+    PH('Kookaburra Call', 'KOO - KAH! - KOO - KAH! | KAH! - KAH! - KAH! - GOH*', { div: 4 }),
+    PH('Aksak 9/8', 'Duh - WEE | Duh - BAH* | Tuh - KAH! | Dith - dhu - GOH*', { mode: 'steps', div: 2 }),
+    PH('Prog-Trance 11/8', 'Tuh - kuh - BAH* | Tuh - kuh - WEE | Tuh - kuh - KAH! | RRR - GOH*', { mode: 'steps', div: 2 }),
+    PH('Tabla Jhaptal 10/8', 'Duh - WEE | Duh - guh(50%) - BAH* | Tuh - KAH! | Duh - guh(50%) - GOH*', { mode: 'steps', div: 2 }),
+    PH('Dith-Dhu Rapid Fire', 'Dith - dhu - Dith - dhu | BUK* - dhu - Dith - dhu | Dith - dhu - KAH! - dhu | GOH* - dhu - WEE - dhu', { div: 4 }),
+    PH('Throat-Singing Drone', 'WOO(root) ~~~ WOO(+m3) | WOO(+4th) ~~~ WOO(+5th) | WAH(+m7) ~~~ WEE(+8ve) | RRR(+5th) - GOH*(root)', { div: 3 }),
+    PH('Water-Drop Echo', 'duh - kuh - WEE(hi-Q) - duh | GOH* - kuh - YOH(hi-Q) - kuh | duh - KAH! - WEE(hi-Q) - guh | BAH* - rrr - WOO - kuh', { div: 4 }),
+    PH('Dingo Howl', 'WOO ~~~ WAH ~~~ WEE!(bend up) ~~~ WEE!(hold) | YOH!(bend down) ~~~ RRR ~~~ BUH* ~~~ ~~~', { mode: 'steps', div: 2 }),
+    PH('Breath Accelerando', 'BAH* - BAH* - GOH* - GOH* | BAH* - GOH* - BAH* - GOH* | KAH! - KAH! - KAH! - KAH! | RRR(max) - RRR(max) - BUH* - [Silence]', { div: 4 }),
+    PH('Beatbox Didj', 'PUH* - tuh - kuh - tuh | KAH! - tuh - BUH* - guh | PUH* - tuh - KAH! - tuh | BUK* - GOH* - KAH! - duh', { div: 4 }),
+    PH('Sub-Bass Earthquake', 'WOO(long) ~~~ | BUH* - WOO(long) | GOH* ~~~ | RRR - UUU(long)', { div: 2 }),
+    PH('Tabla Teental', 'Duh - WEE - WEE - Duh | Duh - WEE - WEE - BAH* | Duh - tuh - tuh - KAH! | Tuh - WEE - WEE - GOH*', { div: 4 }),
+    PH('Neuro-Bass Splitter', 'BUH* ~~~ RRR(FM) | KAH! - tuh - WEE(bend up) - guh | WOO ~~~ YOH(FM) | BUK* - KAH! - RRR - [Silence]', { div: 12 }),
+    PH('Micro-Loop Glitch', 'Dith - dhu - KAH! - BUK* - rrr | tuh - WEE! - guh - BAH* - Dith - dhu - KAH!', { mode: 'steps', div: 4 }),
+    PH('Kookaburra & Crow', 'KOO - KAH! - KOO - KAH! - GOH* | WAAAH(vocal)(+m3)(bend -2) ~~~ WAAAH(vocal)(+m3)(bend -2) ~~~ BUH*', { mode: 'steps', div: 2 }),
+    PH('Euclidean 5-in-16', 'BAH* - kuh(40%) - guh(40%) - WEE | kuh(40%) - guh(40%) - GOH* - kuh(40%) | guh(40%) - KAH! - kuh(40%) - guh(40%) | BUK* - kuh(40%) - tuh(45%) - guh(40%)', { div: 4 }),
+    // trial 58's patterns, as phrases
+    PH('Wah Wah', 'woo - wah | woo - wah', { div: 2 }),
+    PH('Oo Ee Ah', 'oo . ee . | ah . ee .', { div: 4 }),
+    PH('Diddly', 'Tuh - duh - . - duh | Tah - . - duh - .', { div: 4 }),
+    PH('Dingo Bark', 'WAH! . . . | . . duh . | ah . duh . | Pah . . .', { div: 4 }),
+    PH('Gallop', 'Poo - tuh - tuh | Pah - tuh - tuh', { div: 3 }),
+    // the flutes: tonguing (T, D, K: single and double), flutter-tongue (R), hummed voice (CAPS), overblown notes (!)
+    PH('Single Tongue', 'Tuh . tuh . | Tuh tuh tuh . | Tuh . tuh tuh | Tuh ~ ~ ~', { div: 4, for: 'air' }),
+    PH('Double Tongue Run', 'Tuh - kuh - tuh - kuh | Tuh - kuh - tuh - kuh | Tuh - kuh - TUH | ~', { div: 4, for: 'air' }),
+    PH('Flutter Call', 'rrr ~ | Tuh tuh | rrr - Tuh | TOO!', { div: 2, for: 'air' }),
+    PH('Breath Bloom', 'hoo ~~~ | ~ | huh* . | Too ~', { div: 2, for: 'air' }),
+    PH('Hummed Phrase', 'Too ~ | HOO ~ | Tuh tuh | HOO(+5th) ~', { div: 2, for: 'air' }),
+    PH('Overtone Steps', 'Too | Too! | Duh ~ | TOO!', { div: 1, for: 'air' })
+  ];
+  const BP_DEF_TEXT = PHRASES[0].text;
+  Object.assign(DEF, { mouth: false, mName: 'Didj-Speak Groove', mText: BP_DEF_TEXT, mMode: 'beats', mDiv: 3, human: 0.4 });
 /*}F*/  const S = clone(DEF);
   const sane = (o) => {
     const q = Object.assign({}, DEF, o || {});
@@ -4867,9 +5027,10 @@ window.__RE_DSP_SRC = document.getElementById('elements-dsp').textContent;
 /*F{*//*BA*/
     d('air', 0.5, 0, 1); d('overblow', 0.5, 0, 1); d('vibrato', 0.2, 0, 1); d('vowel', 0.35, 0, 1); d('growl', 0, 0, 1); d('tonic', -1, -1, 11); q.tonic = Math.round(q.tonic); q.snap = !!q.snap;
 /*}F*//*F{*//*BM*/
-    q.mouth = !!q.mouth; q.mDiv = [2, 3, 4, 6].indexOf(+q.mDiv) >= 0 ? +q.mDiv : 4; d('mLen', 16, 1, 16); q.mLen = Math.round(q.mLen);
-    q.mPat = Array.from({ length: 16 }, (_, i) => { const c = Math.round(+((q.mPat || [])[i]) || 0); return c >= 0 && c < 72 ? c : 0; });
-    if (typeof q.mName !== 'string') q.mName = 'Custom';
+    q.mouth = !!q.mouth; if (typeof q.mText !== 'string') q.mText = BP_DEF_TEXT; q.mText = q.mText.slice(0, 600); if (q.mMode !== 'steps') q.mMode = 'beats';
+    q.mDiv = [1, 2, 3, 4, 6, 8, 12].indexOf(+q.mDiv) >= 0 ? +q.mDiv : 2; d('human', 0.4, 0, 1); if (typeof q.mName !== 'string') q.mName = 'Custom';
+    // the phrase, read: what the engine plays (the plugin reads these from the patch too)
+    { const r = DSP.RECore.parsePhrase(q.mText, q.mMode, q.mDiv); Object.assign(q, { mPos: r.pos, mDur: r.dur, mCode: r.code, mVel: r.vel, mGl: r.gl, mVox: r.vox, mBend: r.bend, mCycle: r.cycle }); }
 /*}F*/    q.octave = clamp(Math.round(+q.octave || 0), -3, 2);
     q.level = clamp(+q.level || 0, 0, 1.5); q.voices = clamp(Math.round(+q.voices || 6), 1, 8);
     if (DSP.HOLDS.indexOf(q.hold) < 0) q.hold = 'auto'; q.repeat = q.repeat !== false;
@@ -4885,7 +5046,7 @@ window.__RE_DSP_SRC = document.getElementById('elements-dsp').textContent;
 /*F{*//*BA*/
   PKEYS.push('air', 'overblow', 'vibrato', 'vowel', 'growl', 'snap', 'tonic');
 /*}F*//*F{*//*BM*/
-  PKEYS.push('mouth', 'mDiv', 'mLen', 'mPat', 'bpm');
+  PKEYS.push('mouth', 'human', 'bpm', 'mPos', 'mDur', 'mCode', 'mVel', 'mGl', 'mVox', 'mBend', 'mCycle');
 /*}F*/  const params = () => { const p = {}; PKEYS.forEach((k) => { p[k] = S[k]; }); p.repeat = S.repeat ? 1 : 0; return p; };
   // what the player is doing now (the page's PLAYING strip): pressure (mod wheel / aftertouch), bend, the last key's velocity and when it went down
   const live = { wheel: 0, touch: 0, bend: 0, vel: 0, down: 0, note: -1 };
@@ -4956,7 +5117,7 @@ window.__RE_DSP_SRC = document.getElementById('elements-dsp').textContent;
 /*F{*//*BA*/
     isBreath: (k) => BA.has(k), BREATH_GESTURES: ['blow', 'swell', 'sigh', 'pulse', 'cascade'],
 /*}F*//*F{*//*BM*/
-    MOUTHS,
+    PHRASES, parsePhrase: DSP.RECore.parsePhrase, BP: DSP.RECore.BP,
     // every SEQ step (the hooks see its gate): at a downbeat, the engine learns which beat it is, at that sample
     seqStep(engine, time) {
       if (!S.on || !S.mouth || !node || time === undefined) return;
@@ -4990,11 +5151,12 @@ window.__RE_DSP_SRC = document.getElementById('elements-dsp').textContent;
         const g = Math.round(+lab.gesture);
         if (lab.gesture !== undefined && g !== S.gesture && DSP.EXCITES[g] && lab.excite === S.excite) lab.excite = DSP.EXCITES[g];
         Object.assign(S, sane(lab)); lab.gesture = S.gesture;
-        if (fresh) presetOn = S.on;
+/*F{*//*BM*/        if (lab.mText !== undefined || lab.mouth) ['mPos', 'mDur', 'mCode', 'mVel', 'mGl', 'mVox', 'mBend', 'mCycle'].forEach((k) => { lab[k] = S[k]; });   // the read phrase travels with the patch (the plugin plays it)
+/*}F*/        if (fresh) presetOn = S.on;
       } else if (fresh && presetOn) { S.on = false; presetOn = false; }
       else if (fresh && S.on) st.elementsLab = clone(S);   // on by hand, kept: this patch (and a project or preset saved from it) carries it
 /*F{*//*BM*/
-      S.bpm = Math.max(20, Math.min(400, +(st.seq && st.seq.bpm) || 120));   // the rhythmic mouth runs at the SEQ's tempo
+      S.bpm = Math.max(20, Math.min(400, +(st.seq && st.seq.bpm) || 120));   // the phrases run at the SEQ's tempo
 /*}F*/      if (S.on) ensureNode(engine);
       if (node) {
         route(engine); post({ type: 'params', p: params() });
@@ -7771,18 +7933,26 @@ function preset(name, edit) {
 
 /*}F*//*F{*//*BM*/,
 ...(() => {
-  /* RHYTHMIC MOUTH presets (trial 58): the didgeridoo with its mouth on a pattern at the SEQ tempo, each with its SPACE. */
-  const E = window.MosaicElements; if (!E || !E.MOUTHS) return [];
-  const P = (name, mName, lab, space) => preset(name, (s) => {
-    s.category = 'Elements'; const m = E.MOUTHS[mName];
-    s.elementsLab = Object.assign(JSON.parse(JSON.stringify(E.DEF)), E.INSTRUMENTS.didgeridoo.defaults, { inst: 'didgeridoo', mallet: 'auto' }, lab,
-      { on: true, space, mouth: true, mName, mDiv: m.div, mLen: m.len, mPat: m.pat.slice() });
+  /* BREATH PHRASES presets (trial 59): breath instruments articulated by a Didj-Speak phrase at the SEQ tempo, each with its SPACE. */
+  const E = window.MosaicElements; if (!E || !E.PHRASES) return [];
+  const P = (name, inst, phrase, lab, space) => preset(name, (s) => {
+    s.category = 'Elements'; const f = E.PHRASES.find((x) => x.name === phrase);
+    s.elementsLab = Object.assign(JSON.parse(JSON.stringify(E.DEF)), E.INSTRUMENTS[inst].defaults, { inst, mallet: 'auto', level: 0.65 }, lab,
+      { on: true, space, mouth: true, mName: f.name, mText: f.text, mMode: f.mode, mDiv: f.div });
+    s.elementsLab.gesture = window.ResonantElementsDSP.EXCITES.indexOf(s.elementsLab.excite);
     Object.assign(s.fx, E.SPACES[space].fx);
   });
   return [
-    P('Didgeridoo — Wah Rhythm', 'Wah Wah', { excite: 'blow', force: 0.55, vowel: 0.35 }, 'cave'),
-    P('Didgeridoo — Diddly Drive', 'Diddly', { excite: 'blow', force: 0.6, vowel: 0.2 }, 'stonecave'),
-    P('Didgeridoo — Dingo Groove', 'Dingo Bark', { excite: 'pulse', rate: 0.35, force: 0.55, vowel: 0.3 }, 'open')
+    P('Didgeridoo — Didj-Speak Groove', 'didgeridoo', 'Didj-Speak Groove', { excite: 'blow', force: 0.6, human: 0.4 }, 'cave'),
+    P('Didgeridoo — Arnhem Gallop', 'didgeridoo', 'Arnhem Gallop', { excite: 'blow', force: 0.6, human: 0.35 }, 'open'),
+    P('Didgeridoo — Subterranean Dub', 'didgeridoo', 'Subterranean Dub', { excite: 'blow', force: 0.6, octave: -1, human: 0.3 }, 'stonecave'),
+    P('Didgeridoo — Meditative Drone', 'didgeridoo', 'Meditative Drone', { excite: 'swell', rate: 0.3, force: 0.5, human: 0.5 }, 'kiva'),
+    P('Didgeridoo — Psy-Trance Engine', 'didgeridoo', 'Psy-Trance Engine', { excite: 'blow', force: 0.62, human: 0.15 }, 'room'),
+    P('Didgeridoo — Tabla Rupak', 'didgeridoo', 'Tabla Rupak 7/8', { excite: 'blow', force: 0.6, human: 0.35 }, 'temple'),
+    P('Didgeridoo — Throat-Singing Drone', 'didgeridoo', 'Throat-Singing Drone', { excite: 'blow', force: 0.55, human: 0.3 }, 'cave'),
+    P('Native Flute — Tongued Phrase', 'naf', 'Double Tongue Run', { excite: 'blow', force: 0.5, vibrato: 0.2, snap: true, human: 0.3 }, 'canyon'),
+    P('Shakuhachi — Flutter Call', 'shakuhachi', 'Flutter Call', { excite: 'blow', force: 0.55, air: 0.75, human: 0.4 }, 'temple'),
+    P('Conch — Pumping Call', 'conch', 'Trance Pump', { excite: 'blow', force: 0.6, human: 0.3 }, 'open')
   ];
 })()
 
@@ -11675,47 +11845,97 @@ function mount(stage, engine) {
     const setupPlay = playPanel(); setupPlay.classList.add('re-span');
     grid.append(setupPlay);
 /*F{*//*BM*/
-    // ---- MOUTH (didgeridoo): a step pattern of vowels, voice syllables and tongue accents at the SEQ's tempo
-    const [mth, mthH] = panel('re-mouth re-span', 'MOUTH', 'The mouth and voice on a step pattern at the SEQ tempo (locked to the SEQ when it plays; from the note when it does not). Click a cell to step through its choices, Shift-click to go back, Alt-click to clear it.');
+    // ---- PHRASE (every breath instrument): Didj-Speak. Type it, pick one, or edit it on the grid; the mChips show what it reads
+    const [mth, mthH] = panel('re-mouth re-span', 'PHRASE', 'Articulate the breath like drum bols, at the SEQ tempo (locked to the SEQ while it plays; from the note when it does not).');
     const mr0 = row('re-mouthrow');
-    addSwitch(mr0, { path: 'elementsLab.mouth', label: 'MOUTH' });
-    mr0.append(lab('PATTERN'));
-    const mSel = el('select', 're-msel'); [...Object.keys(E.MOUTHS), 'Custom'].forEach((k) => { const o = el('option', '', k.toUpperCase()); o.value = k; mSel.append(o); });
-    mSel.addEventListener('change', () => { const m = E.MOUTHS[mSel.value]; put(m ? { mouth: true, mName: mSel.value, mDiv: m.div, mLen: m.len, mPat: m.pat.slice() } : { mName: 'Custom' }); });
-    mr0.append(mSel, lab('STEP')); tip(segs(mr0, 'elementsLab.mDiv', [[2, '8THS'], [3, '8T'], [4, '16THS'], [6, '16T']]), 'How long a step is, at the SEQ tempo.');
-    mr0.append(lab('LEN')); addSelect(mr0, { path: 'elementsLab.mLen', numeric: true, options: Array.from({ length: 16 }, (_, i) => [i + 1, String(i + 1)]) });
-    const ROWS = [['VOWEL', ['·', 'OO', 'OH', 'AH', 'EH', 'EE'], 1, 6], ['VOICE', ['·', 'DAH', 'GAH', 'BARK'], 6, 4], ['TONGUE', ['·', 'STOP', 'PUSH'], 24, 3]];
-    const mGrid = el('div', 're-mgrid'); const cells = [];
-    ROWS.forEach(([name, names, unit, count], r) => {
-      mGrid.append(el('span', 're-lab re-mname', name));
-      for (let i = 0; i < 16; i++) {
-        const b = el('button', 're-mcell', '·'); b.type = 'button'; b.dataset.r = r; b.dataset.i = i;
-        b.addEventListener('click', (e) => {
-          const L = L0(), pat = (L.mPat || E.DEF.mPat).slice(), c = pat[i] || 0, cur = Math.floor(c / unit) % count;
-          const nx = e.altKey ? 0 : (cur + (e.shiftKey ? count - 1 : 1)) % count;
-          pat[i] = c - cur * unit + nx * unit; put({ mPat: pat, mName: 'Custom', mouth: true });
-        });
-        mGrid.append(b); cells.push([b, r, i, names, unit, count]);
-      }
-    });
-    mth.append(mr0, mGrid);
+    addSwitch(mr0, { path: 'elementsLab.mouth', label: 'PHRASE' }); tip(mr0.lastElementChild, 'On: the phrase articulates every note.');
+    const mSel = el('select', 're-msel'); mr0.append(mSel);
+    mSel.addEventListener('change', () => { const f = E.PHRASES.find((x) => x.name === mSel.value); if (f) put({ mouth: true, mName: f.name, mText: f.text, mMode: f.mode, mDiv: f.div }); });
+    mr0.append(lab('RHYTHM')); tip(segs(mr0, 'elementsLab.mMode', [['beats', 'BEATS'], ['steps', 'STEPS']]), 'BEATS: each | group fills a beat (2 = 8ths, 3 = triplets, 4 = 16ths). STEPS: every syllable is one STEP; | only groups them (3 + 2 + 2 = a 7-step cycle that turns against 4/4).');
+    mr0.append(lab('STEP')); tip(segs(mr0, 'elementsLab.mDiv', [[1, '1/4'], [2, '1/8'], [3, '1/8T'], [4, '1/16'], [6, '1/16T'], [8, '1/32']]), 'STEPS: how long a step is. BEATS: the grid below.');
+    const hBox = el('div', 're-hum'); mr0.append(hBox);
+    { const n = addKnob(hBox, { path: 'elementsLab.human', label: 'HUMANIZE', min: 0, max: 1, def: 0.4, format: (v) => Math.round(v * 100) + '%' }); if (n) n.title = 'Each syllable a little late and a little louder or softer, never the same twice (but the same every render).'; }
+    const mIn = el('input', 're-mtext'); mIn.type = 'text'; mIn.spellcheck = false; mIn.setAttribute('aria-label', 'Phrase');
+    let mTimer = 0; const commit = () => { clearTimeout(mTimer); const L = L0(); if (mIn.value !== L.mText) put({ mText: mIn.value, mName: 'Custom', mouth: true }); };
+    mIn.addEventListener('input', () => { clearTimeout(mTimer); mTimer = setTimeout(commit, 450); }); mIn.addEventListener('change', commit); mIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') commit(); });
+    const KEY = el('div', 're-mkey');
+    KEY.innerHTML = '<b>T D</b> tongue · <b>K G</b> throat · <b>P B</b> cheek pop · <b>W Y</b> glide · <b>R</b> roll · vowels <b>oo oh aw uh ah eh ih ee</b> · <b>CAPS</b> voice · <b>!</b> toot · <b>*</b> breath · lower case = ghost · <b>|</b> beat · <b>.</b> rest · <b>~</b> hold · <b>[Silence]</b> · <b>(root) (+m3) (+5th)</b> voice · <b>(bend up) (hi-Q) (FM) (max) (50%)</b>';
+    KEY.title = 'Didj-Speak: a syllable is a stroke, then its vowel. Tuh = T + uh, Dith = D + ih, dhu = D + oo, BUK = B + oo (voiced). ALL CAPITALS are sung (Tuh is just a word). Loudness: lower case 55 % (a ghost note), Title or CAPS 85 %, with * or ! 95 %, or set it: guh(40%). ~~~ holds the last syllable and makes the next one glide in slowly.';
+    const mChips = el('div', 're-mchips');
+    const gNote = el('div', 're-mnote');
+    const ROWS = [['STROKE', ['·', 'T', 'D', 'K', 'G', 'P', 'B', 'W', 'Y', 'R']], ['VOWEL', ['·', 'OO', 'OH', 'AW', 'UH', 'AH', 'EH', 'IH', 'EE']], ['EXTRA', ['·', 'VOICE', 'TOOT', 'BREATH', 'V+!', 'V+*', 'SIL']]];
+    const mGrid = el('div', 're-mgrid');
+    mth.append(mr0, mIn, KEY, mChips, gNote, mGrid);
     grid.insertBefore(mth, setupPlay);
+    // a syllable back to text (its annotations kept); the grid's columns back to a phrase
+    const tokOf = (q) => {
+      if (q.silence) return '[Silence]';
+      let w = ['', 't', 'd', 'k', 'g', 'p', 'b', 'w', 'y', 'rrr'][q.st] + (q.st === 9 && !q.vo ? '' : ['', 'oo', 'oh', 'aw', 'uh', 'ah', 'eh', 'ih', 'ee'][q.vo]);
+      if (!w) w = 'uh';
+      w = q.voice ? w.toUpperCase() : q.vel <= 0.6 ? w : w[0].toUpperCase() + w.slice(1);
+      return w + (q.toot ? '!' : '') + (q.breath ? '*' : '') + (q.ann || []).filter((a) => !/^\d+%$/.test(a) || q.vel !== 0.55).map((a) => '(' + a.replace(/_/g, ' ') + ')').join('');
+    };
+    let gView = null;   // { div, cols, cells: [syllable or null or 'hold'] } of the phrase now
+    const viewOf = (L) => {
+      const r = E.parsePhrase(L.mText, L.mMode, L.mDiv), div = L.mMode === 'steps' ? L.mDiv : L.mDiv, cols = Math.round(r.cycle * div);
+      const cells = Array(Math.max(0, cols)).fill(null); let fits = cols <= 32 && Math.abs(r.cycle * div - cols) < 1e-6;
+      r.syl.forEach((q) => { const c = q.pos * div, ci = Math.round(c); if (Math.abs(c - ci) > 1e-6 || Math.abs(q.dur * div - Math.round(q.dur * div)) > 1e-6) fits = false;
+        if (ci < cells.length) { cells[ci] = q; for (let k = 1; k < Math.round(q.dur * div) && ci + k < cells.length; k++) cells[ci + k] = 'hold'; } });
+      return { r, div, cols, cells, fits };
+    };
+    const toText = (V, L) => {
+      // BEATS: one group per beat of div cells; STEPS: the phrase's own groups (one cell per syllable slot)
+      const tk = V.cells.map((c) => (c === 'hold' ? '~' : c ? tokOf(c) : '.'));
+      if (L.mMode === 'beats') { const g = []; for (let i = 0; i < tk.length; i += V.div) g.push(tk.slice(i, i + V.div).join(' - ')); return g.join(' | '); }
+      const sizes = String(L.mText).split('|').map((b) => b.replace(/\([^)]*\)/g, 'x').replace(/[-,]/g, ' ').trim().split(/\s+/).filter(Boolean).length), g = []; let i = 0;
+      sizes.forEach((n) => { g.push(tk.slice(i, i + n).join(' - ')); i += n; }); if (i < tk.length) g.push(tk.slice(i).join(' - ')); return g.filter(Boolean).join(' | ');
+    };
+    const editCell = (col, row, back, clear) => {
+      const L = L0(), V = viewOf(L); if (!V.cols || V.cols > 32) return;
+      let q = V.cells[col]; if (q === 'hold' || !q) q = { st: 0, vo: 4, voice: false, toot: false, breath: false, silence: false, vel: 0.85, ann: [] }; else q = Object.assign({}, q, { ann: (q.ann || []).slice() });
+      const n = ROWS[row][1].length, step = (x) => (clear ? 0 : (x + (back ? n - 1 : 1)) % n);
+      if (row === 0) q.st = step(q.st);
+      else if (row === 1) q.vo = step(q.vo);
+      else { const cur = q.silence ? 6 : q.voice && q.toot ? 4 : q.voice && q.breath ? 5 : q.voice ? 1 : q.toot ? 2 : q.breath ? 3 : 0, nx = step(cur);
+        q.silence = nx === 6; q.voice = nx === 1 || nx === 4 || nx === 5; q.toot = nx === 2 || nx === 4; q.breath = nx === 3 || nx === 5; }
+      const empty = !q.st && !q.vo && !q.voice && !q.toot && !q.breath && !q.silence;
+      V.cells[col] = empty ? null : q;
+      put({ mText: toText(V, L), mName: 'Custom', mouth: true });
+    };
+    let lastText = null, chipEls = [], cellEls = [];
     widgets.push({ path: 'elementsLab', paint: () => {
-      const L = L0(); mth.style.display = L.inst === 'didgeridoo' ? '' : 'none'; if (L.inst !== 'didgeridoo') return;
-      mSel.value = E.MOUTHS[L.mName] ? L.mName : 'Custom';
-      const pat = L.mPat || E.DEF.mPat, len = L.mLen || 16;
-      cells.forEach(([b, r, i, names, unit, count]) => { const v = Math.floor((pat[i] || 0) / unit) % count; b.textContent = names[v]; b.classList.toggle('on', v > 0); b.classList.toggle('off', i >= len); });
+      const L = L0(); const blown = E.isBreath(L.inst); mth.style.display = blown ? '' : 'none'; if (!blown) return;
+      const fam = L.inst === 'didgeridoo' || L.inst === 'conch' ? 'lip' : 'air';
+      const want = E.PHRASES.filter((f) => f.for === fam || f.for === 'all').map((f) => f.name).join('|');
+      if (mSel.dataset.fam !== want) { mSel.dataset.fam = want; mSel.innerHTML = ''; [...E.PHRASES.filter((f) => f.for === fam || f.for === 'all').map((f) => f.name), 'Custom'].forEach((k) => { const o = el('option', '', k.toUpperCase()); o.value = k; mSel.append(o); }); }
+      mSel.value = E.PHRASES.some((f) => f.name === L.mName) ? L.mName : 'Custom';
+      if (document.activeElement !== mIn && mIn.value !== L.mText) mIn.value = L.mText || '';
       mthH.classList.toggle('on', !!L.mouth);
+      if (lastText === L.mText + L.mMode + L.mDiv) return; lastText = L.mText + L.mMode + L.mDiv;
+      const V = viewOf(L), S = E.BP.STROKES, W = E.BP.VOWELS;
+      mChips.innerHTML = ''; chipEls = V.r.syl.map((q) => { const c = el('span', 're-mchip' + (q.voice ? ' v' : '') + (q.toot ? ' t' : '') + (q.breath ? ' b' : '') + (q.silence ? ' s' : '') + (q.vel <= 0.6 ? ' g' : ''), '');
+        c.append(el('b', '', q.text.replace(/_/g, ' ')), el('small', '', q.silence ? 'SILENCE' : [S[q.st] || '–', W[q.vo] || '–'].join(' ') + (q.voice ? ' · VOICE' : '') + (q.toot ? ' · TOOT' : '') + (q.breath ? ' · BREATH' : '') + ' · ' + Math.round(q.vel * 100) + '%'));
+        c.dataset.pos = q.pos; c.dataset.dur = q.dur; mChips.append(c); return c; });
+      gNote.textContent = !V.cols ? '' : V.cols > 32 ? 'Too long for the grid (' + V.cols + ' steps): edit the text.' : V.fits ? '' : 'This phrase is off the grid at this STEP: editing a cell re-times it to the grid.';
+      mGrid.innerHTML = ''; cellEls = []; mGrid.style.setProperty('--n', Math.max(1, Math.min(32, V.cols)));
+      if (V.cols && V.cols <= 32) ROWS.forEach(([name, names], ri) => {
+        mGrid.append(el('span', 're-lab re-mname', name));
+        for (let i = 0; i < V.cols; i++) {
+          const q = V.cells[i], val = !q || q === 'hold' ? 0 : ri === 0 ? q.st : ri === 1 ? q.vo : q.silence ? 6 : q.voice && q.toot ? 4 : q.voice && q.breath ? 5 : q.voice ? 1 : q.toot ? 2 : q.breath ? 3 : 0;
+          const b = el('button', 're-mcell' + (val ? ' on' : '') + (q === 'hold' ? ' hold' : '') + (i % V.div === 0 && L.mMode === 'beats' ? ' beat' : ''), q === 'hold' ? '~' : names[val]); b.type = 'button';
+          b.title = name + ' · step ' + (i + 1) + ' — click: next, Shift-click: back, Alt-click: clear';
+          b.addEventListener('click', (e) => editCell(i, ri, e.shiftKey, e.altKey)); mGrid.append(b); cellEls.push([b, i]);
+        }
+      });
     } });
-    // the playhead: from the SEQ's last downbeat while it plays, else from the last key
+    // the playhead: the syllable sounding (from the SEQ's last downbeat while it plays, else from the last key)
     (function head() {
-      requestAnimationFrame(head); if (!mth.offsetParent) return; const L = L0(); let at = -1;
-      if (L.mouth && engine && engine.ctx) {
-        const bpm = Math.max(20, +(state.seq && state.seq.bpm) || 120), div = L.mDiv || 4, len = L.mLen || 16;
-        const beat = E.syncAt && performance.now() - E.syncAt < 1500 ? E.syncBeat + (engine.ctx.currentTime - E.syncTime) * bpm / 60 : (E.live.down ? (performance.now() - E.live.down) / 1000 * bpm / 60 : -1);
-        if (beat >= 0) at = ((Math.floor(beat * div) % len) + len) % len;
-      }
-      cells.forEach(([b, , i]) => b.classList.toggle('now', i === at));
+      requestAnimationFrame(head); if (!mth.offsetParent) return; const L = L0(); let beat = -1;
+      if (L.mouth && engine && engine.ctx) { const bpm = Math.max(20, +(state.seq && state.seq.bpm) || 120);
+        beat = E.syncAt && performance.now() - E.syncAt < 1500 ? E.syncBeat + (engine.ctx.currentTime - E.syncTime) * bpm / 60 : (E.live.down ? (performance.now() - E.live.down) / 1000 * bpm / 60 : -1); }
+      const cyc = (L.mCycle || 1), c = beat >= 0 ? beat - Math.floor(beat / cyc) * cyc : -1;
+      chipEls.forEach((x) => { const p = +x.dataset.pos, d = +x.dataset.dur; x.classList.toggle('now', c >= p && c < p + d); });
+      const div = L.mDiv || 2; cellEls.forEach(([b, i]) => b.classList.toggle('now', c >= 0 && Math.floor(c * div) === i));
     })();
 /*}F*/    pageNode.append(grid);
     const engIv = setInterval(() => { if (eng2.firstChild) { clearInterval(engIv); return; } if (window.__engRow) { try { eng2.append(window.__engRow()); E.paintRows(); } catch (e) { /* not yet */ } } }, 400);

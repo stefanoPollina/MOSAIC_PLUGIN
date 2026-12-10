@@ -32,10 +32,18 @@ int main (int argc, char** argv)
             if (p["snap"].type == json::Value::Number) P.snap = p["snap"].num != 0; else if (p["snap"].type == json::Value::Bool) P.snap = p["snap"].b;
             if (p["tonic"].type == json::Value::Number) P.tonic = (int) p["tonic"].num;
             if (p["mouth"].type == json::Value::Number) P.mouth = p["mouth"].num != 0; else if (p["mouth"].type == json::Value::Bool) P.mouth = p["mouth"].b;
-            if (p["mDiv"].type == json::Value::Number) P.mDiv = (int) p["mDiv"].num;
-            if (p["mLen"].type == json::Value::Number) P.mLen = (int) p["mLen"].num;
             if (p["bpm"].type == json::Value::Number) P.bpm = p["bpm"].num;
-            if (p["mPat"].isArray()) for (size_t i = 0; i < 16 && i < p["mPat"].arr.size(); ++i) P.mPat[i] = (int) p["mPat"].arr[i].num;
+            if (p["human"].type == json::Value::Number) P.human = p["human"].num;
+            if (p["mCycle"].type == json::Value::Number) P.mCycle = p["mCycle"].num;
+            if (p["mPos"].isArray() && p["mDur"].isArray() && p["mCode"].isArray())
+            {
+                auto at = [] (const json::Value& a, size_t i, double d) { return a.isArray() && i < a.arr.size() && a.arr[i].type == json::Value::Number ? a.arr[i].num : d; };
+                int n = 0;
+                for (size_t i = 0; i < 32 && i < p["mPos"].arr.size(); ++i, ++n)
+                { P.mPos[i] = at (p["mPos"], i, 0); P.mDur[i] = at (p["mDur"], i, 0.25); P.mCode[i] = (int) std::lround (at (p["mCode"], i, 0));
+                  P.mVel[i] = at (p["mVel"], i, 0.85); P.mGl[i] = at (p["mGl"], i, 0.02); P.mVox[i] = at (p["mVox"], i, -99); P.mBend[i] = at (p["mBend"], i, 0); }
+                P.mN = n;
+            }
             if (p["reso"].type == json::Value::Number) P.reso = p["reso"].num;
             for (auto [k, d] : { std::pair<const char*, double*> { "holdT", &P.holdT }, { "repeatT", &P.repeatT }, { "pressDepth", &P.pressDepth }, { "bendDepth", &P.bendDepth }, { "air", &P.air }, { "overblow", &P.overblow }, { "vibrato", &P.vibrato }, { "vowel", &P.vowel }, { "growl", &P.growl } })
                 if (p[k].type == json::Value::Number) *d = p[k].num;

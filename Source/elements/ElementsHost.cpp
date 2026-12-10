@@ -41,9 +41,20 @@ Lab parseLab (const std::string& s)
     // BREATH & AIR (trial 57)
     L.p.air = num ("air", 0.5, 0, 1); L.p.overblow = num ("overblow", 0.5, 0, 1); L.p.vibrato = num ("vibrato", 0.2, 0, 1); L.p.vowel = num ("vowel", 0.35, 0, 1); L.p.growl = num ("growl", 0, 0, 1);
     L.p.snap = v["snap"].truthy(); L.p.tonic = (int) std::floor (num ("tonic", -1, -1, 11) + 0.5);
-    // RHYTHMIC MOUTH (trial 58)
-    L.p.mouth = v["mouth"].truthy(); L.p.mDiv = (int) std::floor (num ("mDiv", 4, 2, 6) + 0.5); L.p.mLen = (int) std::floor (num ("mLen", 16, 1, 16) + 0.5);
-    { const auto& a = v["mPat"]; for (size_t i = 0; i < 16; ++i) { const double c = a.isArray() && i < a.arr.size() && a.arr[i].type == json::Value::Number ? a.arr[i].num : 0; L.p.mPat[i] = (int) std::floor (c + 0.5); } }
+    // BREATH PHRASES (trial 59): the phrase as the page read it (elementsLab carries the arrays)
+    L.p.mouth = v["mouth"].truthy(); L.p.human = num ("human", 0.5, 0, 1); L.p.mCycle = num ("mCycle", 4, 0.25, 64);
+    {
+        const auto& P = v["mPos"]; const auto& Dd = v["mDur"]; const auto& C = v["mCode"];
+        auto at = [] (const json::Value& a, size_t i, double d) { return a.isArray() && i < a.arr.size() && a.arr[i].type == json::Value::Number ? a.arr[i].num : d; };
+        int n = 0;
+        if (P.isArray() && Dd.isArray() && C.isArray())
+            for (size_t i = 0; i < 32 && i < P.arr.size(); ++i, ++n)
+            {
+                L.p.mPos[i] = at (P, i, 0); L.p.mDur[i] = at (Dd, i, 0.25); L.p.mCode[i] = (int) std::floor (at (C, i, 0) + 0.5);
+                L.p.mVel[i] = at (v["mVel"], i, 0.85); L.p.mGl[i] = at (v["mGl"], i, 0.02); L.p.mVox[i] = at (v["mVox"], i, -99); L.p.mBend[i] = at (v["mBend"], i, 0);
+            }
+        L.p.mN = n;
+    }
     return L;
 }
 }
