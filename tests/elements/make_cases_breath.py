@@ -22,6 +22,17 @@ for k in range(30):
     for j in range(rnd.randint(0, 4)): ev.append([round(rnd.random() * 2.5, 5), 'expr', dict(press=round(rnd.random(), 3), bend=round(rnd.random() * 2 - 1, 3))])
     for j in range(rnd.randint(0, 2)): ev.append([round(rnd.random() * 2.5, 5), 'params', {kk: round(rnd.random(), 3) for kk in rnd.sample(['material', 'decay', 'position', 'vowel', 'growl', 'air', 'vibrato'], 3)}])
     cases.append(dict(name=f'ba_rand{k:02d}', params=p, secs=3, events=sorted(ev, key=lambda e: e[0])))
+# the didgeridoo's rhythmic mouth (trial 58): every built-in pattern, SEQ syncs, tempo and LEN changes, silence between notes
+MC = lambda v, s=0, a=0: v + 6 * s + 24 * a
+PATS = dict(wah=(2, 4, [MC(1), MC(3), MC(1), MC(3)]), ooeeah=(4, 8, [MC(1), 0, MC(5), 0, MC(3), 0, MC(5), 0]), diddly=(4, 8, [MC(1, 0, 1), MC(0, 0, 1), 0, MC(0, 0, 1), MC(3, 0, 1), 0, MC(0, 0, 1), 0]),
+            dingo=(4, 16, [MC(1, 3), 0, 0, 0, 0, 0, MC(0, 0, 1), 0, MC(3), 0, MC(0, 0, 1), 0, MC(1, 0, 2), 0, 0, 0]), kook=(4, 8, [MC(5, 1), 0, MC(3, 2), 0, MC(5, 1), MC(5, 1), MC(3, 2), 0]),
+            gallop=(3, 6, [MC(1, 0, 2), MC(0, 0, 1), MC(0, 0, 1), MC(3, 0, 2), MC(0, 0, 1), MC(0, 0, 1)]))
+for k, (dv, ln, pt) in PATS.items():
+    mp = dict(base('didgeridoo', 'blow'), mouth=1, mDiv=dv, mLen=ln, mPat=(pt + [0] * 16)[:16], bpm=120)
+    cases.append(dict(name=f'bm_{k}', params=mp, secs=3, events=[[0.0107, 'on', 'a', 36, 100], [2.2, 'off', 'a']]))
+    cases.append(dict(name=f'bm_{k}_sync', params=dict(mp, bpm=97), secs=4, events=[[0.05, 'sync', 0], [0.4, 'on', 'a', 38, 90], [0.05 + 60 / 97 * 2, 'sync', 2], [1.6, 'params', dict(bpm=130, mLen=max(1, ln - 2))], [2.3, 'off', 'a'], [2.9, 'sync', 7], [3.0, 'on', 'b', 36, 110], [3.8, 'off', 'b']]))
+cases.append(dict(name='bm_off_pattern', params=dict(base('didgeridoo', 'pulse'), mouth=0, mPat=[71] * 16, mDiv=6), secs=2, events=[[0.01, 'on', 'a', 36, 100], [1.5, 'off', 'a']]))
+cases.append(dict(name='bm_growl_bend', params=dict(base('didgeridoo', 'swell'), mouth=1, mDiv=4, mLen=16, mPat=[MC(i % 6, i % 4, i % 3) for i in range(16)], growl=0.4, vowel=0.8), secs=3, events=[[0.01, 'on', 'a', 31, 100], [0.8, 'expr', dict(press=1)], [1.5, 'expr', dict(press=0, bend=0.4)], [2.4, 'off', 'a']]))
 # a breath instrument and a struck one in turn on the same engine
 cases.append(dict(name='ba_switch', params=base('naf', 'blow'), secs=3, events=[[0.01, 'on', 'a', 60, 100], [0.6, 'params', dict(inst='bowl', excite='strike')], [0.7, 'on', 'b', 48, 100], [1.0, 'off', 'a'], [1.4, 'params', dict(inst='didgeridoo', excite='pulse')], [1.5, 'on', 'c', 36, 100], [2.5, 'off', 'c'], [2.6, 'off', 'b']]))
 print(json.dumps(cases))

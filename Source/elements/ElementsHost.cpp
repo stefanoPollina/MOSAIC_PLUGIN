@@ -41,6 +41,9 @@ Lab parseLab (const std::string& s)
     // BREATH & AIR (trial 57)
     L.p.air = num ("air", 0.5, 0, 1); L.p.overblow = num ("overblow", 0.5, 0, 1); L.p.vibrato = num ("vibrato", 0.2, 0, 1); L.p.vowel = num ("vowel", 0.35, 0, 1); L.p.growl = num ("growl", 0, 0, 1);
     L.p.snap = v["snap"].truthy(); L.p.tonic = (int) std::floor (num ("tonic", -1, -1, 11) + 0.5);
+    // RHYTHMIC MOUTH (trial 58)
+    L.p.mouth = v["mouth"].truthy(); L.p.mDiv = (int) std::floor (num ("mDiv", 4, 2, 6) + 0.5); L.p.mLen = (int) std::floor (num ("mLen", 16, 1, 16) + 0.5);
+    { const auto& a = v["mPat"]; for (size_t i = 0; i < 16; ++i) { const double c = a.isArray() && i < a.arr.size() && a.arr[i].type == json::Value::Number ? a.arr[i].num : 0; L.p.mPat[i] = (int) std::floor (c + 0.5); } }
     return L;
 }
 }
@@ -51,15 +54,16 @@ struct ElementsHost::Impl
     std::mutex pendMx; bool pendNew = false; Lab pend; std::string lastJson = "\x01";
     Lab lab; bool started = false;
     double out = 0, outA = 0; long long panicAt = -1;   // the page's output gain (setTargetAtTime 20 ms) and its panic 200 ms after off
-    struct Ev { long long frame; int type; uint32_t id; int note; double vel; bool on; };   // type 0 on, 1 off, 2 sustain, 3 wheel, 4 aftertouch, 5 bend, 6 CC2 breath (value in vel)
+    struct Ev { long long frame; int type; uint32_t id; int note; double vel; bool on; };   // type 0 on, 1 off, 2 sustain, 3 wheel, 4 aftertouch, 5 bend, 6 CC2 breath, 7 mouth sync (value in vel)
     double wheel = 0, touch = 0, breathCC = 0;
     std::vector<Ev> q;
     struct Recent { int note; uint32_t id; double t; }; std::array<Recent, 128> recent {}; std::vector<uint32_t> alias;
     std::array<float, 128> L {}, R {};
+    double bpm = 120, anchor = -1; std::atomic<double> tempo { 120 };   // the SEQ's tempo and where its current run started (the rhythmic mouth)
     std::array<double, 10> mod {}; bool modOn = false; std::array<float, 1024> win {}; int winPos = 0; double lvlFall = 0.99;
     Params modded() const
     {
-        Params p = lab.p; double* k[10] = { &p.force, &p.position, &p.damp, &p.water, &p.cutoff, &p.reso, &p.material, &p.size, &p.decay, &p.beat };
+        Params p = lab.p; p.bpm = bpm; double* k[10] = { &p.force, &p.position, &p.damp, &p.water, &p.cutoff, &p.reso, &p.material, &p.size, &p.decay, &p.beat };
         for (int i = 0; i < 10; ++i) if (mod[(size_t) i] != 0) *k[i] = std::max (0.0, std::min (1.0, *k[i] + mod[(size_t) i]));
         return p;
     }
@@ -99,6 +103,15 @@ void ElementsHost::noteOff (uint32_t id, double time)
 }
 void ElementsHost::modWheel (double v, double time) { if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 3, 0, 0, v, false }); }
 void ElementsHost::aftertouch (double v, double time) { if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 4, 0, 0, v, false }); }
+void ElementsHost::setTempo (double b) { d->tempo = b > 0 ? b : 120; }
+void ElementsHost::seqClock (double anchor) { d->anchor = anchor; }
+// every SEQ step (its gate): at a downbeat the engine learns which beat it is, at that sample (the page's elements-controller.js seqStep)
+void ElementsHost::seqStep (double time)
+{
+    auto& D = *d; if (! D.lab.on || ! D.lab.p.mouth || ! (D.anchor > 0)) return;
+    const double beat = (time - D.anchor) * D.bpm / 60, r = std::floor (beat + 0.5);
+    if (r >= 0 && std::abs (beat - r) < 0.02 && D.q.size() < 512) D.q.push_back ({ (long long) std::floor (time * D.sr + 0.5), 7, 0, 0, r, false });
+}
 void ElementsHost::breath (double v, double time) { if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 6, 0, 0, v, false }); }
 void ElementsHost::bend (double v, double time) { if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 5, 0, 0, v, false }); }
 void ElementsHost::sustain (bool on, double time) { if (d->started && d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 2, 0, 0, 0, on }); }
@@ -124,7 +137,7 @@ void ElementsHost::process (float* busL, float* busR, float* dryL, float* dryR, 
     {
         if (D.pendNew)
         {
-            const bool was = D.lab.on; const double ch = D.lab.choke; D.lab = D.pend; D.pendNew = false;
+            const bool was = D.lab.on; const double ch = D.lab.choke; D.lab = D.pend; D.pendNew = false; D.lab.p.bpm = D.bpm;
             if (D.lab.choke >= 0 && ch >= 0 && D.lab.choke != ch) D.core->choke();
             D.core->setParams (D.modOn ? D.modded() : D.lab.p);
             if (D.lab.on) D.started = true;
@@ -133,6 +146,7 @@ void ElementsHost::process (float* busL, float* busR, float* dryL, float* dryR, 
         }
         D.pendMx.unlock();
     }
+    { const double tb = D.tempo.load(); if (tb != D.bpm) { D.bpm = tb; D.lab.p.bpm = tb; D.core->setParams (D.modOn ? D.modded() : D.lab.p); } }
     solo = D.lab.on && D.lab.soloMode;
     if (! D.started) { voicesSounding = 0; return; }
     if (D.panicAt >= 0 && frame >= D.panicAt) { D.core->panic(); D.panicAt = -1; }
@@ -146,13 +160,14 @@ void ElementsHost::process (float* busL, float* busR, float* dryL, float* dryR, 
         if (k > pos) { D.core->render (D.L.data(), D.R.data(), pos, k - pos); pos = k; }
         if (e.type == 0) D.core->noteOn (e.id, e.note, e.vel); else if (e.type == 1) D.core->noteOff (e.id); else if (e.type == 2) D.core->sustain (e.on);
         else if (e.type == 5) D.core->setBend (e.vel);
+        else if (e.type == 7) D.core->mouthSync (e.vel);
         else { (e.type == 3 ? D.wheel : e.type == 6 ? D.breathCC : D.touch) = std::max (0.0, std::min (1.0, e.vel)); D.core->setPressure (std::max (std::max (D.wheel, D.touch), D.breathCC)); }
         ++used;
     }
     D.q.erase (D.q.begin(), D.q.begin() + (long) used);
     if (pos < 128)
     {
-        if (D.core->activeVoices() == 0) std::fill (D.L.begin() + pos, D.L.end(), 0.f), std::fill (D.R.begin() + pos, D.R.end(), 0.f);
+        if (D.core->activeVoices() == 0) { std::fill (D.L.begin() + pos, D.L.end(), 0.f); std::fill (D.R.begin() + pos, D.R.end(), 0.f); D.core->idle (128 - pos); }
         else D.core->render (D.L.data(), D.R.data(), pos, 128 - pos);
     }
     voicesSounding = D.core->activeVoices();

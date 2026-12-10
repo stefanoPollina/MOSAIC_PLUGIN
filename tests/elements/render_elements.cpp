@@ -31,6 +31,11 @@ int main (int argc, char** argv)
             if (p["cutoff"].type == json::Value::Number) P.cutoff = p["cutoff"].num;
             if (p["snap"].type == json::Value::Number) P.snap = p["snap"].num != 0; else if (p["snap"].type == json::Value::Bool) P.snap = p["snap"].b;
             if (p["tonic"].type == json::Value::Number) P.tonic = (int) p["tonic"].num;
+            if (p["mouth"].type == json::Value::Number) P.mouth = p["mouth"].num != 0; else if (p["mouth"].type == json::Value::Bool) P.mouth = p["mouth"].b;
+            if (p["mDiv"].type == json::Value::Number) P.mDiv = (int) p["mDiv"].num;
+            if (p["mLen"].type == json::Value::Number) P.mLen = (int) p["mLen"].num;
+            if (p["bpm"].type == json::Value::Number) P.bpm = p["bpm"].num;
+            if (p["mPat"].isArray()) for (size_t i = 0; i < 16 && i < p["mPat"].arr.size(); ++i) P.mPat[i] = (int) p["mPat"].arr[i].num;
             if (p["reso"].type == json::Value::Number) P.reso = p["reso"].num;
             for (auto [k, d] : { std::pair<const char*, double*> { "holdT", &P.holdT }, { "repeatT", &P.repeatT }, { "pressDepth", &P.pressDepth }, { "bendDepth", &P.bendDepth }, { "air", &P.air }, { "overblow", &P.overblow }, { "vibrato", &P.vibrato }, { "vowel", &P.vowel }, { "growl", &P.growl } })
                 if (p[k].type == json::Value::Number) *d = p[k].num;
@@ -42,8 +47,8 @@ int main (int argc, char** argv)
         struct E { long long f; int type; uint64_t id; int note; double vel; json::Value p; }; std::vector<E> ev;   // type 0 on, 1 off, 2 params
         for (const auto& e : C["events"].arr)
         {
-            std::hash<std::string> h; const int t = e[1].str == "on" ? 0 : e[1].str == "params" ? 2 : e[1].str == "expr" ? 3 : 1;
-            ev.push_back ({ (long long) std::floor (e[0].num * SR + 0.5), t, t >= 2 ? 0 : h (e[2].str), (int) e[3].num, e[4].num, t >= 2 ? e[2] : json::Value() });
+            std::hash<std::string> h; const int t = e[1].str == "on" ? 0 : e[1].str == "params" ? 2 : e[1].str == "expr" ? 3 : e[1].str == "sync" ? 4 : 1;
+            ev.push_back ({ (long long) std::floor (e[0].num * SR + 0.5), t, t >= 2 ? 0 : h (e[2].str), (int) e[3].num, t == 4 ? e[2].num : e[4].num, t >= 2 && t != 4 ? e[2] : json::Value() });
         }
         size_t q = 0;
         for (int f0 = 0; f0 < N; f0 += 128)
@@ -52,9 +57,10 @@ int main (int argc, char** argv)
             while (q < ev.size()) { const long long at = ev[q].f - f0; if (at >= n) break; const int k = (int) std::max<long long> (pos, at);
                 if (k > pos) { core.render (L.data() + f0, R.data() + f0, pos, k - pos); pos = k; }
                 if (ev[q].type == 0) core.noteOn (ev[q].id, ev[q].note, ev[q].vel); else if (ev[q].type == 2) { P = apply (P, ev[q].p); core.setParams (P); }
+                else if (ev[q].type == 4) core.mouthSync (ev[q].vel);
                 else if (ev[q].type == 3) { if (ev[q].p["press"].type == json::Value::Number) core.setPressure (ev[q].p["press"].num); if (ev[q].p["bend"].type == json::Value::Number) core.setBend (ev[q].p["bend"].num); }
                 else core.noteOff (ev[q].id); ++q; }
-            if (pos < n && core.activeVoices() > 0) core.render (L.data() + f0, R.data() + f0, pos, n - pos);
+            if (pos < n) { if (core.activeVoices() > 0) core.render (L.data() + f0, R.data() + f0, pos, n - pos); else core.idle (n - pos); }
         }
         std::vector<float> o; o.insert (o.end(), L.begin(), L.end()); o.insert (o.end(), R.begin(), R.end());
         const std::string path = std::string (argv[2]) + "/" + C["name"].str + ".f32";

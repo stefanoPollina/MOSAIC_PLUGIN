@@ -140,6 +140,7 @@ void MosaicProcessor::installState (const juce::var& m)
                       (double) m["bpm"] > 0 ? (double) m["bpm"] : 120.0, m["keyBase"].isVoid() ? 24 : (int) m["keyBase"], m["name"].toString().toStdString());
     // Resonant Elements: the settings in effect, as the page's Elements decided them (none: off)
     elements.setPatch (m["elementsLab"].isObject() ? juce::JSON::toString (m["elementsLab"], true).toStdString() : std::string());
+    elements.setTempo ((double) m["bpm"] > 0 ? (double) m["bpm"] : 120.0);   // the rhythmic mouth runs at the SEQ's tempo
     p->aOn = (bool) m["aOn"]; p->bOn = (bool) m["bOn"]; p->polyphony = juce::jmax (1, (int) m["polyphony"]); p->glide = (double) m["glide"];
     if (auto* old = pending.exchange (p))
     {
@@ -223,8 +224,8 @@ void MosaicProcessor::handle (const Msg& m, double now)
         case Msg::Mod: { Event e; e.type = EvType::mod; e.value = m.value; e.time = m.time; voice.post (e); elements.modWheel (m.value, m.time); break; }
         case Msg::Sustain: { Event e; e.type = EvType::sustain; e.on = m.on; e.time = m.time; voice.post (e); table.sustain (m.on, now); elements.sustain (m.on, m.time); break; }
         case Msg::Panic: voice.panic(); table.panic (now); formula.panic(); elements.panic(); break;
-        case Msg::Gate: fx.setGate (m.value, m.time, m.cancel); break;
-        case Msg::Clock: voice.setClockAnchor (m.value); break;
+        case Msg::Gate: fx.setGate (m.value, m.time, m.cancel); if (! m.cancel) elements.seqStep (m.time); break;
+        case Msg::Clock: voice.setClockAnchor (m.value); elements.seqClock (m.value); break;
         case Msg::RecStart: recBegin = (long long) m.time; recEnd = (long long) m.t2; recStarted = false; recActive = true; break;
         case Msg::RecStop: if (recActive) { recActive = false; recDoneFlag = true; } break;
     }

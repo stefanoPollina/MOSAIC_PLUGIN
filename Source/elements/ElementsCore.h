@@ -21,7 +21,9 @@ struct Params
     double cutoff = 1, reso = 0;
     double holdT = 0.5, repeatT = 0.2, pressDepth = 1, bendDepth = 1;
     // BREATH & AIR: breath noise, register threshold, vibrato, didgeridoo mouth vowel and growl; SNAP to the minor pentatonic (tonic -1: the instrument's own)
-    double air = 0.5, overblow = 0.5, vibrato = 0.2, vowel = 0.35, growl = 0; bool snap = false; int tonic = -1;   // HOLD TIME, ROLL WINDOW, PRESSURE and BEND DEPTH   // TONE: a resonant low-pass after the voices (cutoff 0..1 = 40 Hz .. 20 kHz)
+    double air = 0.5, overblow = 0.5, vibrato = 0.2, vowel = 0.35, growl = 0; bool snap = false; int tonic = -1;
+    // RHYTHMIC MOUTH (trial 58, didgeridoo): a step = vowel + 6 x voice + 24 x tongue; mDiv steps per beat (2 3 4 6); bpm: the SEQ's tempo
+    bool mouth = false; int mDiv = 4, mLen = 16; std::array<int, 16> mPat {}; double bpm = 120;   // HOLD TIME, ROLL WINDOW, PRESSURE and BEND DEPTH   // TONE: a resonant low-pass after the voices (cutoff 0..1 = 40 Hz .. 20 kHz)
 };
 int holdAuto (int inst);   // the held gesture AUTO picks for an instrument (-1: none)
 int instrumentIndex (const std::string& id);   // -1 if unknown
@@ -41,6 +43,8 @@ public:
     void setBend (double bend);        // -1..1: POSITION +-0.5
     void choke();                      // a hand on it: everything sounding fades out over about 40 ms
     int activeVoices() const;
+    void idle (int n);                 // silence: nothing renders, but the clock and the mouth's beat go on
+    void mouthSync (double beat);      // the SEQ's beat at this sample (the rhythmic mouth locks to it)
     void render (float* L, float* R, int off, int n);   // writes frames [off, off + n)
 
 private:
@@ -71,12 +75,14 @@ private:
         double c1 = 0, c2 = 0, cPrev = 0, cLast = -1, cPer = 0, cf = 0, per0 = 100, vph = 0, gph = 0, pph = 0, vel = 0, tongue = 0, semi = 0, semiT = 0;
         double fs = 440, Ts = 100, bias = 0, growl = 0, vw = 0, bpe = 0, bpd = 0, a = 0, g = 0, ta1 = 0, ta2 = 0, ta3 = 0, an = 0, airG = 0, turb = 0;
         double lb1 = 0, lb2 = 0, gk = 0, gw = 0, hr = 0, fA1 = 0, fA2 = 0, fA3 = 0, fB1 = 0, fB2 = 0, fB3 = 0;
+        int mStep = -1, syl = 0, acc = 0; double mv = 0, mvT = 0, sylE = 0, accE = 0, Bm = 1;   // the rhythmic mouth
     };
     double sr; uint32_t rng; Params P; std::array<Voice, NV> voices; long long ageCount = 0, ver = 0; bool sustainOn = false;
     double w1c, w1s, w2c, w2s;
     long long t = 0; double pm = 1, press = 0, bendPos = 0;
     double fc = 1, f1L = 0, f2L = 0, f1R = 0, f2R = 0; bool fOn = false;
-    std::array<uint64_t, 16> baIds {}; std::array<int, 16> baNotes {}, baInst {}; int baN = 0;   // the breath keys held, newest last   // the sample clock; pressure's multiplier; bend's POSITION offset
+    std::array<uint64_t, 16> baIds {}; std::array<int, 16> baNotes {}, baInst {}; int baN = 0;   // the breath keys held, newest last
+    double mBeat = 0, mInc = 0, mSyncT = -1e12; long long mG0 = 0;   // the rhythmic mouth's clock (beats), its step per sample, when the SEQ last synced it   // the sample clock; pressure's multiplier; bend's POSITION offset
     Voice* alloc();
     double noteHz (const Instrument& I, int note) const;
     void tune (Voice& v);
@@ -91,5 +97,6 @@ private:
     bool baOff (uint64_t id);
     void baControl (Voice& v, const Instrument& I);
     void baRender (Voice& v, float* L, float* R, int off, int n);
+    void mouthControl (Voice& v, const Instrument& I);
 };
 } // namespace mosaic::elements

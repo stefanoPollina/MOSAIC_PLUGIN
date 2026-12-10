@@ -73,7 +73,11 @@ void Core::baInit (Voice& v, const Instrument& I)
     v.nl = 0; v.chA = 0; v.y1 = 0; v.y2 = 0; v.pb = 0; v.rx = 0; v.dx = 0; v.dy = 0; v.fa1 = 0; v.fa2 = 0; v.fb1 = 0; v.fb2 = 0;
     v.c1 = 0; v.c2 = 0; v.cPrev = 0; v.cLast = -1; v.cCnt = 0; v.cN = 0; v.cPer = 0; v.cf = A.pull; v.per0 = 100; v.vph = 0; v.gph = 0; v.pph = 0;
     for (int k = 0; k < 4; ++k) { v.re[(size_t) k] = 0; v.im[(size_t) k] = 0; v.c[(size_t) k] = 0; v.s[(size_t) k] = 0; }
+    v.Bm = 1;
     v.vel = 0; v.tongue = 0; v.semi = 0; v.semiT = 0; v.rel = -1; v.fs = 440; v.Ts = 100; v.bias = 0; v.growl = 0; v.vw = 0; v.kick = 0; v.bpe = 0; v.bpd = 0;
+    // the rhythmic mouth (trial 58)
+    v.mStep = -1; v.mv = P.vowel; v.mvT = P.vowel; v.syl = 0; v.sylE = 0; v.acc = 0; v.accE = 0;
+    if (P.mouth && A.mouth && (double) t - mSyncT > 2 * sr) mBeat = 0;   // no SEQ clock: the pattern starts on the note
 }
 
 void Core::baOn (uint64_t id, int note, double vel)
@@ -184,6 +188,7 @@ void Core::baControl (Voice& v, const Instrument& I)
             v.c[(size_t) k] = R * baCos (wb); v.s[(size_t) k] = R * baSin (wb); v.gi[(size_t) k] = A.bell[k][1] * (1 - R);
         }
     }
+    mouthControl (v, I);
 }
 
 void Core::baRender (Voice& v, float* L, float* R, int off, int n)
@@ -191,7 +196,7 @@ void Core::baRender (Voice& v, float* L, float* R, int off, int n)
     const auto& I = instruments()[(size_t) v.inst]; const auto& A = I.ba; const bool air = A.kind == 0; auto& bb = v.bb; auto& jb = v.jb; const int Lb = (int) bb.size();
     const double atk = 1 - baExp (-1 / (0.012 * sr)), rel = 1 - baExp (-1 / ((0.03 + 0.3 * (1 - P.damp)) * sr)), sm = 1 - baExp (-1 / (0.004 * sr));
     const double G = I.gain * A.out * 0.25; const int nb = A.nbell;
-    uint32_t rg = v.vrng; double peak = 0;
+    uint32_t rg = v.vrng; double peak = 0; mG0 = v.gT;
     for (int i = 0; i < n; ++i)
     {
         if (v.tick == 0) baControl (v, I);
@@ -200,7 +205,7 @@ void Core::baRender (Voice& v, float* L, float* R, int off, int n)
         v.D += (v.Dt - v.D) * sm;
         rg = rngStep (rg); const double nz = rg / 2147483648.0 - 1;
         v.nl += (nz - v.nl) * v.an;
-        const double B = v.B; const int wi = v.wi, wp = wi == 0 ? Lb - 1 : wi - 1;
+        const double B = v.B * v.Bm; const int wi = v.wi, wp = wi == 0 ? Lb - 1 : wi - 1;
         double s, o;
         if (air)
         {
@@ -266,5 +271,35 @@ void Core::baRender (Voice& v, float* L, float* R, int off, int n)
     v.fa1 = baZ (v.fa1); v.fa2 = baZ (v.fa2); v.fb1 = baZ (v.fb1); v.fb2 = baZ (v.fb2); v.c1 = baZ (v.c1); v.c2 = baZ (v.c2); v.bpe = baZ (v.bpe);
     for (int k = 0; k < nb; ++k) { v.re[(size_t) k] = baZ (v.re[(size_t) k]); v.im[(size_t) k] = baZ (v.im[(size_t) k]); }
     if ((! v.held && ! v.sustained && v.B < 2e-3 && peak < 2e-4) || (v.fade > 0 && v.gainNow < 1e-3)) { v.active = false; v.fade = 0; v.started = false; }
+}
+
+// RHYTHMIC MOUTH (trial 58): elements-dsp.js's BM block. The step at this sample sets the vowel (formants glide ~20 ms), a voice
+// syllable (dah gah bark: the voice swells and fades at its interval above the drone) and the tongue (a stop shuts the air for
+// ~35 ms, a push breathes harder); with MOUTH off (or not the didgeridoo) nothing here runs.
+namespace { constexpr double BM_SYL[4][4] = { { 0, 0, 0, 0 }, { 1.5, 0.75, 0.11, 0.5 }, { 1.26, 0.75, 0.11, 0.3 }, { 2.38, 1.1, 0.07, 0.5 } }; }
+void Core::mouthControl (Voice& v, const Instrument& I)
+{
+    const auto& A = I.ba;
+    if (! P.mouth || ! A.mouth) return;
+    const double dt = 32 / sr;
+    const double beat = mBeat + (double) (v.gT - mG0) * mInc; const double k = std::floor (beat * P.mDiv);
+    const int step = (int) (((std::fmod (k, (double) P.mLen)) + P.mLen)) % P.mLen;
+    if (step != v.mStep)
+    {
+        v.mStep = step; const int c = P.mPat[(size_t) step], vo = c % 6, sy = (c / 6) % 4, ac = (c / 24) % 3;
+        if (sy > 0) { v.syl = sy; v.sylE = 1; if (vo == 0) v.mvT = BM_SYL[sy][3]; }
+        if (vo > 0) v.mvT = (vo - 1) / 4.0;
+        if (ac > 0) { v.acc = ac; v.accE = 1; }
+    }
+    v.mv += (v.mvT - v.mv) * (1 - baExp (-dt / 0.02));
+    if (v.syl > 0) { v.sylE *= baExp (-dt / BM_SYL[v.syl][2]); if (v.sylE < 1e-4) { v.sylE = 0; v.syl = 0; } }
+    if (v.acc > 0) { v.accE *= baExp (-dt / (v.acc == 1 ? 0.035 : 0.09)); if (v.accE < 1e-4) { v.accE = 0; v.acc = 0; } }
+    const double bm = (v.acc == 1 ? 1 - 0.95 * v.accE : v.acc == 2 ? 1 + 0.5 * v.accE : 1) * (v.syl == 3 ? 1 + 0.25 * v.sylE : 1);
+    v.Bm += (bm - v.Bm) * (1 - baExp (-dt / (bm < v.Bm ? 0.004 : 0.008)));
+    if (v.syl > 0) { const double lv = v.sylE * BM_SYL[v.syl][1]; if (lv > v.growl) v.growl = lv; v.gw = v.gw / 1.5 * BM_SYL[v.syl][0]; }
+    const double x = v.mv * 4; const int i0 = std::floor (x) > 3 ? 3 : (int) std::floor (x); const double fr = x - i0;
+    const double F1 = BA_VOWELS[i0][0] + fr * (BA_VOWELS[i0 + 1][0] - BA_VOWELS[i0][0]), F2 = BA_VOWELS[i0][1] + fr * (BA_VOWELS[i0 + 1][1] - BA_VOWELS[i0][1]);
+    const double g1 = baTan (BA_PI * F1 / sr), g2 = baTan (BA_PI * F2 / sr), k1 = 1.0 / 5, k2 = 1.0 / 8;
+    v.fA1 = 1 / (1 + g1 * (g1 + k1)); v.fA2 = g1 * v.fA1; v.fA3 = g1 * v.fA2; v.fB1 = 1 / (1 + g2 * (g2 + k2)); v.fB2 = g2 * v.fB1; v.fB3 = g2 * v.fB2;
 }
 } // namespace mosaic::elements

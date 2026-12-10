@@ -37,3 +37,10 @@ Result: 91 of 91 bit-identical. The 229 earlier cases are unchanged (154 bit-ide
 byte-for-byte what they were before this change). `host_test.cpp` adds: a blown note holds while the key is down and stops after;
 CC2 breath (host MIDI CC2 -> `ElementsHost::breath`; pressure is the largest of wheel, aftertouch and CC2); every breath
 instrument at 44.1 kHz; CPU about 0.4 % of one core per breath voice. `plugin_page.py` adds two breath presets reaching the C++.
+
+## Rhythmic mouth (trial 58)
+`ElementsBreath.cpp` `Core::mouthControl` mirrors the page's BM block; `Core::idle` keeps the clock running through silence (the host
+calls it when nothing sounds, as the worklet does); the host turns the page's SEQ `Clock` anchor and each step's `Gate` time into
+sample-accurate beat syncs (`ElementsHost::seqClock / seqStep`, tempo from the state's bpm). Parity: `make_cases_breath.py` now has
+105 cases (14 for the mouth: every pattern, syncs, tempo and LEN changes, silence between notes): 105 bit-identical. Host test: the
+SEQ clock moves the pattern; MOUTH off ignores it.

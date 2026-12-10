@@ -40,6 +40,7 @@ int instrumentIndex (const std::string& id)
 
 Core::Core (double sampleRate, uint32_t seed) : sr (sampleRate), rng (seed ? seed : 1)
 {
+    mInc = 120.0 / 60 / sr;
     w1c = std::cos (TAU * 0.7 * 32 / sr); w1s = std::sin (TAU * 0.7 * 32 / sr);
     w2c = std::cos (TAU * 1.9 * 32 / sr); w2s = std::sin (TAU * 1.9 * 32 / sr);
     const size_t len = (size_t) std::ceil (sr / 12) + 8;   // BREATH & AIR: the longest bore (12 Hz), made once
@@ -53,6 +54,10 @@ void Core::setParams (const Params& p)
     P = p; if (live) ++ver;
     pm = 1 + 1.5 * press * P.pressDepth;
     // a breath gesture on a struck instrument plays its nearest struck gesture
+    // the rhythmic mouth: valid steps, the SEQ's tempo as beats per sample
+    if (P.mDiv != 2 && P.mDiv != 3 && P.mDiv != 4 && P.mDiv != 6) P.mDiv = 4;
+    P.mLen = P.mLen < 1 ? 1 : P.mLen > 16 ? 16 : P.mLen; for (auto& c : P.mPat) if (c < 0 || c >= 72) c = 0;
+    P.bpm = clampd (P.bpm, 20, 400); mInc = P.bpm / 60 / sr;
     if (! instruments()[(size_t) P.inst].hasBreath && P.excite >= Blow) P.excite = P.excite == Swell ? Rub : P.excite == Sigh ? Breathe : P.excite == Pulse || P.excite == Cascade ? Roll : Strike;
 }
 
@@ -287,7 +292,10 @@ void Core::render (float* L, float* R, int off, int n)
     const double g = P.level;
     for (int i = off; i < off + n; ++i) { L[i] = (float) soft ((double) L[i] * g); R[i] = (float) soft ((double) R[i] * g); }
     t += n;
+    mBeat += n * mInc;
 }
+void Core::idle (int n) { t += n; mBeat += n * mInc; }
+void Core::mouthSync (double beat) { mBeat = beat; mSyncT = (double) t; }
 
 void Core::renderVoice (Voice& v, float* L, float* R, int off, int n)
 {
