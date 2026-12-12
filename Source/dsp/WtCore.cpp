@@ -248,10 +248,17 @@ Vec engFold (const Value& p, double m)
 Vec engPhase (const Value& p, double m)
 {
     const int N = SIZE; Vec y ((size_t) N, 0.0); const std::string mode = p["mode"].strOr ("pd");
+    const std::string curve = p["curve"].strOr ("");   // CZ resonant curves: res1 saw window, res2 triangle, res3 trapezoid
+    const bool resC = curve == "res1" || curve == "res2" || curve == "res3";
     for (int i = 0; i < N; i++)
     {
         const double t = (double) i / N;
-        if (mode == "pd") y[(size_t) i] = std::sin (TAU * t + val (p["depth"], m, m * .4 * TAU) * std::sin (TAU * t));
+        if (mode == "pd" && resC)
+        {
+            const double r = 1 + val (p["depth"], m, .35) * 7, w = curve == "res1" ? 1 - t : curve == "res2" ? 1 - std::abs (2 * t - 1) : std::min (1.0, (1 - t) * 3);
+            y[(size_t) i] = w * std::cos (TAU * r * t);
+        }
+        else if (mode == "pd") y[(size_t) i] = std::sin (TAU * t + val (p["depth"], m, m * .4 * TAU) * std::sin (TAU * t));
         else if (mode == "sync") { const double k = val (p["sync"], m, 1 + m * 8), ph = frac (k * t); y[(size_t) i] = (p["slave"].type == Value::String && p["slave"].str == "saw") ? 2 * ph - 1 : std::sin (TAU * ph); }
         else if (mode == "bend") y[(size_t) i] = std::sin (TAU * std::pow (t, val (p["bend"], m, 1 + m * 3)));
         else throw std::runtime_error ("phase: unknown mode");
@@ -374,6 +381,91 @@ Vec engPhasecancel (const Value& p, double m)
     Vec y = fromHarmonics (A, &P); if (dr > 1) { const double k = std::tanh (dr); for (int i = 0; i < SIZE; i++) y[(size_t) i] = std::tanh (y[(size_t) i] * dr) / k; }
     return y;
 }
+// psy_zap: chirped FM carrier + resonant spectral peak + wavefold, for psytrance leads, zaps and risers as the scan moves 0 -> 1
+Vec engPsyZap (const Value& p, double m)
+{
+    const int N = SIZE; Vec y ((size_t) N, 0.0);
+    const double ratio = std::max (1.0, ri (p["ratio"], m, 2 + m * 16)), index = val (p["index"], m, 8 * (1 - m * .7)), chirp = val (p["chirp"], m, 1 + m * 6),
+                 fold = val (p["fold"], m, 1.5 + m * 4), drive = val (p["drive"], m, 2.5);
+    for (int i = 0; i < N; i++)
+    {
+        const double t = (double) i / N, ph = TAU * (t + chirp * .15 * std::sin (TAU * t)), mod = std::sin (ratio * TAU * t) * index, v = std::tanh (std::sin (ph + mod) * drive);
+        y[(size_t) i] = std::sin (v * fold);
+    }
+    return y;
+}
+// shepard_riser: 8-octave Shepard-Risset tone under a spectral bell, so scanning 0 -> 1 climbs forever
+Vec engShepardRiser (const Value& p, double m)
+{
+    Vec A (MAXH + 2, 0.0), P (MAXH + 2, 0.0);
+    const double oct = std::max (4.0, std::min (8.0, ri (p["octaves"], m, 7))), center = val (p["center"], m, 3.5), width = val (p["width"], m, 1.6), shim = val (p["shimmer"], m, .25);
+    for (int k = 0; k < oct; k++)
+    {
+        const double pos = k + m, h = jsRound (std::pow (2, pos));
+        if (h >= 1 && h <= MAXH)
+        {
+            const double bell = std::exp (-std::pow ((pos - center) / width, 2));
+            A[(size_t) h] += bell; P[(size_t) h] = k * .7;
+            if (shim > 0 && h + 1 <= MAXH) A[(size_t) h + 1] += bell * shim;
+        }
+    }
+    return fromHarmonics (A, &P);
+}
+// fourier (fourier-module.js): 16 H-slots per frame, each a sine / tri / square / saw at harmonic n with its own level and phase;
+// frames morph along the scan. Mirrors shapeC, expC, framePos and E.fourier.
+namespace fourier
+{
+inline bool shapeC (const std::string& s, int k, double& amp, double& ph)
+{
+    ph = 0;
+    if (s == "square") { if (! (k % 2)) return false; amp = 1.0 / k; return true; }
+    if (s == "saw") { amp = 1.0 / k; return true; }
+    if (s == "tri") { if (! (k % 2)) return false; amp = 1.0 / ((double) k * k); ph = ((k - 1) / 2) % 2 ? PI : 0; return true; }
+    if (k == 1) { amp = 1; return true; }
+    return false;
+}
+inline double jsNum (const Value& v)   // +x || 0
+{
+    double x = v.type == Value::Number ? v.num : v.type == Value::Bool ? (v.b ? 1 : 0) : v.type == Value::String ? (v.str.empty() ? 0 : std::strtod (v.str.c_str(), nullptr)) : (v.type == Value::Null ? 0 : NAN);
+    return x == x ? x : 0;
+}
+void expC (const Value* f, int M, Vec& re, Vec& im)
+{
+    re.assign ((size_t) M + 1, 0.0); im.assign ((size_t) M + 1, 0.0); if (! f || ! f->isObject()) return;
+    const Value& a = (*f)["a"]; const Value& p = (*f)["p"]; const Value& w = (*f)["w"];
+    for (int n = 1; n <= (int) a.size(); n++)
+    {
+        const double A = jsNum (a[(size_t) n - 1]); if (! A) continue;
+        const double P = jsNum (p[(size_t) n - 1]); const std::string sh = w[(size_t) n - 1].strOr ("sine");
+        for (int k = 1; n * k <= M; k++)
+        {
+            if (sh == "sine" && k > 1) break;
+            double c0, c1; if (! shapeC (sh, k, c0, c1)) continue;
+            const double q = k * P + c1; const int h = n * k;
+            re[(size_t) h] += A * c0 * std::cos (q); im[(size_t) h] += A * c0 * std::sin (q);
+        }
+    }
+}
+}   // namespace fourier
+Vec engFourier (const Value& p, double m)
+{
+    std::vector<const Value*> F;
+    if (p["F"].isArray() && p["F"].size()) for (auto& f : p["F"].arr) F.push_back (&f);
+    else { F.push_back (&p["A"]); F.push_back (&p["B"]); }
+    const int K = (int) F.size(), M = 256;
+    const double x = std::max (0.0, std::min (1.0, m)) * (K - 1); const int i = std::min (K - 2, std::max (0, (int) std::floor (x))); const double t = K > 1 ? x - i : 0;
+    Vec ea0, ea1, eb0, eb1;
+    fourier::expC (i >= 0 ? F[(size_t) i] : nullptr, M, ea0, ea1);   // K = 1: F[-1] is undefined in the page, an empty frame
+    fourier::expC (F[(size_t) std::min (K - 1, i + 1)], M, eb0, eb1);
+    Vec A (M + 2, 0.0), P (M + 2, 0.0); bool any = false;
+    for (int h = 1; h <= M; h++)
+    {
+        const double re = ea0[(size_t) h] + (eb0[(size_t) h] - ea0[(size_t) h]) * t, im = ea1[(size_t) h] + (eb1[(size_t) h] - ea1[(size_t) h]) * t;
+        A[(size_t) h] = std::hypot (re, im); P[(size_t) h] = std::atan2 (im, re); if (A[(size_t) h] != 0) any = true;
+    }
+    if (! any) A[1] = 1e-9;
+    return fromHarmonics (A, &P);
+}
 
 Vec runEngine (const std::string& e, const Value& p, double m, const Ctx& ctx)
 {
@@ -394,6 +486,9 @@ Vec runEngine (const std::string& e, const Value& p, double m, const Ctx& ctx)
     if (e == "acid") return engAcid (p, m);
     if (e == "reed") return engReed (p, m);
     if (e == "phasecancel") return engPhasecancel (p, m);
+    if (e == "psy_zap") return engPsyZap (p, m);
+    if (e == "shepard_riser") return engShepardRiser (p, m);
+    if (e == "fourier") return engFourier (p, m);
     throw std::runtime_error ("Unknown engine " + e);
 }
 

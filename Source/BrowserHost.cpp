@@ -14,11 +14,13 @@ BrowserHost::BrowserHost (MosaicProcessor& p) : proc (p)
                                      .withStatusBarDisabled())
         .withNativeIntegrationEnabled()
         .withInitialisationData ("mosaicState", p.getUiState())
+        .withInitialisationData ("mosaicView", p.getViewState())
         .withKeepPageLoadedWhenBrowserIsHidden()
         .withResourceProvider ([this] (const juce::String& url) { return resource (url); })
         .withEventListener ("ready", [this] (const juce::var&) { pageReady = true; })
         .withEventListener ("msg", [this] (const juce::var& v) { pageReady = true; proc.fromPage (v["list"]); })
         .withEventListener ("ui", [this] (const juce::var& v) { proc.setUiState (v["state"].toString()); })
+        .withEventListener ("view", [this] (const juce::var& v) { proc.setViewState (v["view"].toString()); })
         .withEventListener ("pumped", [this] (const juce::var& v) { proc.pumped = (double) v["until"]; proc.pumpedEvent.signal(); })
         .withEventListener ("paramNames", [this] (const juce::var& v) { proc.setSlotNames (v["names"]); })
         .withEventListener ("paramOut", [this] (const juce::var& v) { const auto& l = v["list"]; for (int i = 0; i < l.size(); ++i) proc.slotFromPage ((int) l[i][0], (float) (double) l[i][1]); })
@@ -109,6 +111,9 @@ void BrowserHost::timerCallback()
         const auto m = proc.meter(); auto* o = new juce::DynamicObject(); juce::Array<juce::var> sc; for (float v : m.scope) sc.add (v);
         o->setProperty ("voices", m.voices); o->setProperty ("cpu", m.cpu); o->setProperty ("scope", sc); emit ("meter", juce::var (o));
     }
+    // the MOD matrix's routes to the page's settings (macros, TABLE knobs): the newest voice's sums
+    { MosaicProcessor::MxPage m; if (proc.takeMx (m)) { auto* o = new juce::DynamicObject(); juce::Array<juce::var> mac, x; for (double v : m.mac) mac.add (v); for (double v : m.x) x.add (v);
+        o->setProperty ("live", m.live); o->setProperty ("mac", mac); o->setProperty ("x", x); emit ("mx", juce::var (o)); } }
     scratch.resize (8192 * 2); const int got = proc.readOutput (scratch.data(), 4096);
     if (got > 0) { auto* o = new juce::DynamicObject(); o->setProperty ("data", b64 (scratch.data(), (size_t) got * 2)); emit ("audio", juce::var (o)); }
     // the recorder's capture

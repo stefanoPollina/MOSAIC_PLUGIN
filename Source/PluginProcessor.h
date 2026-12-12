@@ -9,6 +9,9 @@
 #include "dsp/MosaicState.h"
 #include "dsp/MosaicVoice.h"
 #include "dsp/TableEngine.h"
+#include "formula/FormulaHost.h"
+#include "elements/ElementsHost.h"
+#include "orb/OrbMixer.h"
 
 class BrowserHost;
 
@@ -64,6 +67,9 @@ public:
     void slotFromPage (int i, float v);                 // message thread: a hand edit in Mosaic, written to the host
     void setUiState (const juce::String& json);          // the full Mosaic state, saved with the project
     juce::String getUiState() const { const std::lock_guard<std::mutex> l (uiLock); return uiState; }
+    // what the window was showing (page, layer, octave, scroll): kept with the project so a reopened window comes back the same
+    void setViewState (const juce::String& json) { const std::lock_guard<std::mutex> l (uiLock); viewState = json; }
+    juce::String getViewState() const { const std::lock_guard<std::mutex> l (uiLock); return viewState; }
     std::atomic<int> stateVersion { 0 };                 // bumped when the host restores a project
     void setHost (BrowserHost* b) { const juce::SpinLock::ScopedLockType l (hostLock); host = b; }   // the editor's page, while the window is open
     void applyFullState (const juce::String& json);      // a whole Mosaic state (a saved project): the engines take it without the page
@@ -71,6 +77,9 @@ public:
     // ---- to the page (read by the BrowserHost timer, message thread) ----
     struct Meter { int voices = 0; float cpu = 0; std::array<float, 160> scope {}; };
     Meter meter() const;
+    // the MOD matrix's routes to the page's settings (performance macros, TABLE M1-M4 / CUTOFF / RES / LEVEL): the newest voice's sums
+    struct MxPage { bool fresh = false, live = false; double mac[4] {}, x[mosaic::XI_N] {}; };
+    bool takeMx (MxPage& out);
     double clockSeconds() const { return (double) renderedFrames.load() / sr; }
     double sampleRate() const { return sr; }
     struct Transport { bool hasTempo = false, hasTransport = false, playing = false; double bpm = 120, ppq = 0, time = 0; };
@@ -86,7 +95,7 @@ public:
 
 private:
     // ---- the engines (audio thread) ----
-    double sr = 48000; mosaic::VoiceEngine voice; mosaic::MosaicFx fx; mosaic::TableEngine table;
+    double sr = 48000; mosaic::VoiceEngine voice; mosaic::MosaicFx fx; mosaic::TableEngine table; mosaic::FormulaHost formula; mosaic::ElementsHost elements; mosaic::orb::Mixer orbMix;
     std::shared_ptr<mosaic::wt::Bank> wtBank;
 
     // parsed state, handed from the message thread to the audio thread
@@ -96,6 +105,7 @@ private:
         mosaic::TableSettings tableSettings; std::shared_ptr<mosaic::TableWaves> waves; std::map<int, std::shared_ptr<mosaic::TableWaves>> motion; std::string motionKey;
         juce::AudioBuffer<float> impulse; double impulseSeconds = 0; bool hasImpulse = false;
         bool aOn = true, bOn = true; int polyphony = 8; double glide = 0;
+        mosaic::orb::Snapshot orb;   // ORB (trial 60): the point mixes the engines
     };
     std::atomic<Pack*> pending { nullptr }, retired { nullptr };
     std::unique_ptr<Pack> live;            // owned by the audio thread once installed
@@ -121,6 +131,10 @@ private:
     std::atomic<long long> renderedFrames { 0 }; long long hostFrames = 0;
     std::vector<float> ringL, ringR; long long ringRead = 0;
     void renderQuantum();
+    struct MxRoutes { bool scan = false, wt = false, el = false, mac = false; };
+    static MxRoutes mxRoutes (const mosaic::State* s);
+    MxRoutes mxNow() const { return mxRoutes (live ? live->voice.get() : nullptr); }
+    int mxBlock = 0; bool mxScanWas = false; std::mutex mxLock; MxPage mxPage;
     bool aOn = true, bOn = true; int polyphony = 8; double glideTime = 0;
 
     // outputs for the page
@@ -133,7 +147,7 @@ private:
     juce::AbstractFifo recFifo { 1 << 20 }; std::vector<float> recBuf;
     float recPeak = 0; double recSq = 0; int recN = 0; std::atomic<bool> recMeterFlag { false }; std::atomic<float> recMeterPeak { 0 }, recMeterRms { 0 };
 
-    mutable std::mutex uiLock; juce::String uiState;
+    mutable std::mutex uiLock; juce::String uiState, viewState;
     BrowserHost* host = nullptr; juce::SpinLock hostLock;
     std::array<SlotParam*, numSlots> slots {};
     void installState (const juce::var& m);

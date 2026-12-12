@@ -772,7 +772,12 @@ void MosaicFx::process (float* L, float* R, int n, double now)
         { const float aw = (float) abWet.next(), ad = (float) abDry.next(); if (ad != 0 || aw != 1) for (int c = 0; c < 2; ++c) o[c] = o[c] * aw + dryIn[c][i] * ad; }
         limiter.tick (o[0], o[1]);
         const float m = (float) master.next();
-        for (int c = 0; c < 2; ++c) o[c] = wa::shapeCurve (safetyCurve, o[c] * 0.5f) * 2 * m;
+        if (masterAddL)   // Formula with BUS off joins at Mosaic's master gain (after the safety stage), as the page connects it
+        {
+            const float a[2] = { masterAddL[i], masterAddR[i] };
+            for (int c = 0; c < 2; ++c) o[c] = (wa::shapeCurve (safetyCurve, o[c] * 0.5f) * 2 + a[c]) * m;
+        }
+        else for (int c = 0; c < 2; ++c) o[c] = wa::shapeCurve (safetyCurve, o[c] * 0.5f) * 2 * m;
         L[i] = o[0]; R[i] = o[1];
     }
     frame += n;

@@ -32,6 +32,9 @@ int destOf (const json::Value& v)
     if (s == "pitch") return D_pitch; if (s == "cutoff") return D_cutoff; if (s == "res") return D_res; if (s == "pwm") return D_pwm;
     if (s == "fm") return D_fm; if (s == "pan") return D_pan; if (s == "osc1") return D_osc1; if (s == "osc2") return D_osc2; if (s == "osc3") return D_osc3;
     if (s == "gate") return D_gate; if (s == "drip") return D_drip; if (s == "off") return D_off;
+    static const char* mx[] = { "wtscan", "enva", "envd", "envs", "envr", "fena", "fend", "fens", "fenr", "mac1", "mac2", "mac3", "mac4",
+                                "elforce", "elpos", "eldamp", "elwater", "elcut", "elreso", "elmat", "elsize", "eldecay", "elbeat", "wtm1", "wtm2", "wtm3", "wtm4", "wtcut", "wtres", "wtlevel" };
+    for (int i = 0; i < (int) (sizeof mx / sizeof mx[0]); ++i) if (s == mx[i]) return D_wtscan + i;
     return D_none;
 }
 void env (Env& e, const json::Value& v)
@@ -135,7 +138,7 @@ State stateFromJson (const json::Value& v)
         if (src.type == json::Value::String)
         {
             const auto& n = src.str;
-            s.src.code = n == "lfo1" ? 1 : n == "lfo2" ? 2 : n == "amp" ? 3 : n == "filter" ? 4 : n == "vel" ? 5 : n == "wheel" ? 6 : n == "key" ? 7 : n == "drip" ? 8 : n == "rain" ? 9 : 0;
+            s.src.code = n == "lfo1" ? 1 : n == "lfo2" ? 2 : n == "amp" ? 3 : n == "filter" ? 4 : n == "vel" ? 5 : n == "wheel" ? 6 : n == "key" ? 7 : n == "drip" ? 8 : n == "rain" ? 9 : n == "wtscan" ? 20 : n == "wtmotion" ? 21 : n == "ellevel" ? 22 : 0;
             s.src.lfoN = (n.size() == 4 && n[0] == 'l') ? (int) (unsigned char) n[3] - 49 : -1000;
         }
         else s.src.lfoN = -1000;

@@ -45,6 +45,8 @@
       }
       if (!tab.classList.contains('on')) tab.click();
       try { lfoCard(); xyNote(); } catch (e) { console.error(e); }
+      // the synth's SIGNAL note (voices, oscillators, layers) does not describe an effect plugin
+      try { document.querySelectorAll('.page-fx section.panel > h3').forEach((h) => { if (h.textContent.trim() === 'SIGNAL') h.parentElement.style.display = 'none'; }); } catch (e) { /* layout only */ }
       requestAnimationFrame(() => requestAnimationFrame(reveal));
     };
     /* ---- MOSAIC LFOs: three tempo-synced LFOs (or 16-step patterns) that move FX controls; the plugin runs them on the DAW's beat ---- */
@@ -265,13 +267,16 @@
 
   /* ---------- Mosaic's Engine, playing through the plugin ---------- */
   MP.makeEngine = (Base) => {
+  // the page keyboard's lowest note (Mosaic's keyBase: 12 * (octave + 1); octave 1 = C1 by default)
+  function keyBaseNow() { const t = (document.getElementById('octLabel') || {}).textContent || ''; const o = parseInt(String(t).replace(/^C/, ''), 10); return Number.isFinite(o) ? 12 * (o + 1) : 24; }
+
     class PluginEngine extends Base {
       constructor() { super(); this.ctx = fakeCtx; this.audioRenderer = 'worklet'; }
       get renderedUntil() { return now(); } set renderedUntil(v) {}
       ensure(state) {
         if (!this.ready) {
           this.gate = dummy(); this.master = master; this.analyser = new FakeAnalyser();
-          this.node = { port: { postMessage: (m) => send(m), onmessage: null }, connect() {}, disconnect() {} };
+          this.node = { port: { postMessage: (m) => { if (m && /^(mxsrc|mxmute|xisrc)$/.test(m.type)) return; send(m); }, onmessage: null }, connect() {}, disconnect() {} };   // the matrix bridge's messages are the C++ engines' business here
           this.ready = true;
           if (state) this.setState(state);
         }
@@ -283,14 +288,29 @@
         if (!s) return; this.state = s;
         if (FXO && s.fx) { if (!MP.lfoCfg) MP.lfoCfg = lfoDefaults(); s.fx.lfo = MP.lfoCfg; }
         try { if (window.MosaicWT) window.MosaicWT.hooks.state(this, s); } catch (e) { /* the TABLE editor only */ }
+        // Resonant Elements decides what is in effect (presets switch it on / off, SPACE, an instrument's starting settings)
+        try { if (window.MosaicElements) window.MosaicElements.applyState(this, s); } catch (e) { console.error(e); }
         if (!this.ready) return;
+        this.watchOctave();
         const L = s.layers || {};
         send({ type: 'state', slim: this.slimState(s), fx: s.fx || {}, master: s.master, bpm: (s.seq && s.seq.bpm) || 120, name: s.name || '', wtLab: s.wtLab || null,
-          aOn: !(L.A && L.A.enabled === false), bOn: !(L.B && L.B.enabled === false), polyphony: s.polyphony || 8, glide: s.glide || 0 });
+          formulaLab: s.formulaLab || null, keyBase: keyBaseNow(),
+          elementsLab: window.MosaicElements ? Object.assign({}, window.MosaicElements.S) : (s.elementsLab || null),
+          aOn: !(L.A && L.A.enabled === false), bOn: !(L.B && L.B.enabled === false), polyphony: s.polyphony || 8, glide: s.glide || 0,
+          // ORB (trial 60): its settings, the layers' oscillators (LINK), which engines are on
+          orb: s.orb || null, orbLayers: Object.fromEntries(['A', 'B'].filter((k) => L[k]).map((k) => [k, { fmRatio: L[k].fmRatio, fmIndex: L[k].fmIndex, pdDepth: L[k].pdDepth, osc: [(L[k].osc || [])[0] || {}] }])),
+          orbOn: { w: !!(s.wtLab && s.wtLab.on), f: !!(s.formulaLab && s.formulaLab.on), e: !!(window.MosaicElements ? window.MosaicElements.S.on : s.elementsLab && s.elementsLab.on) } });
         J.emitEvent('ui', { state: JSON.stringify(s) });
         slotsOut();
       }
       applyFx() { if (this.state) this.setState(this.state); }
+      // Formula maps keys from the page keyboard's octave (keyBase): resend when it changes
+      watchOctave() {
+        if (this.octWatch) return;
+        const lab = document.getElementById('octLabel'); if (!lab) { setTimeout(() => this.watchOctave(), 500); return; }
+        this.octWatch = new MutationObserver(() => { if (this.state) this.setState(this.state); });
+        this.octWatch.observe(lab, { childList: true, characterData: true, subtree: true });
+      }
       // TABLE voices are played by the plugin from these same messages
       noteOn(id, note, vel = 100, opts = {}) { if (!this.node) return; send({ type: 'on', id, note, vel, layer: opts.layer || 'A', glide: opts.glide || 0, legato: !!opts.legato, time: opts.time || now() }); }
       noteOff(id, time) { if (this.node) send({ type: 'off', id, time: time || now() }); }
@@ -302,6 +322,8 @@
     }
     const e = new PluginEngine();
     J.addEventListener('meter', (m) => { if (e.onMeter) e.onMeter({ voices: m.voices, cpu: m.cpu, scope: Float32Array.from(m.scope || []) }); });
+    // the MOD matrix's routes to the page's own settings (performance macros; TABLE M1-M4, CUTOFF, RES, LEVEL): the C++ voices' sums
+    J.addEventListener('mx', (m) => { try { if (window.__mxMac) window.__mxMac({ live: !!m.live, mac: m.mac || [0, 0, 0, 0] }); if (window.__xiX) window.__xiX({ live: !!m.live, x: m.x || null }); } catch (err) { console.error('mx', err); } });
     MP.engine = e;
     return e;
   };
@@ -347,8 +369,14 @@
   /* ---------- SEQ FOLLOWS HOST: off = the DAW's play button leaves Mosaic's SEQ alone (for MIDI clips exported by BOUNCE) ---------- */
   let follow = true; try { follow = localStorage.getItem('mosaic-seq-follows-host') !== '0'; } catch (e) { /* no storage */ }
   MP.followHost = () => follow;
+  const followStart = Date.now();
   function addFollowButton() {
-    const bounce = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'BOUNCE');
+    // wait for the page to group the SEQ header (TRANSPORT / PATTERN / EXPORT / ... / VIEW): added before that, the button
+    // would be moved to the end of the header, and the page's VIEW group (STEPS / ARP) would lose its place
+    const grouped = document.querySelector('.page-seq .transport.grp');
+    if (!grouped && Date.now() - followStart < 15000) return false;
+    const scope = grouped || document;
+    const bounce = [...scope.querySelectorAll('button')].find((b) => b.textContent.trim() === 'BOUNCE');
     if (!bounce || document.getElementById('mp-follow')) return !!bounce;
     const b = document.createElement('button'); b.id = 'mp-follow'; b.type = 'button'; b.className = 'switch' + (follow ? ' on' : ''); b.textContent = 'FOLLOW HOST';
     b.title = 'On: pressing play in the DAW plays Mosaic\'s SEQ in time. Off: the DAW only plays what its MIDI clips send (use with BOUNCE MIDI clips).';
@@ -407,11 +435,81 @@
     flush(); J.emitEvent('pumped', { until: p.until });
   });
 
-  /* ---------- start audio without the START click ---------- */
+  /* ---------- start audio without the START click ----------
+     The plugin's sound is made in C++, so there is nothing for a click to unlock: the start screen never shows in the plugin.
+     A DAW often builds the window before it is shown, so the START button is not looked for by its visibility, and the
+     start is retried until the page says audio is on (and again whenever the window is shown or focused). */
+  { const st = document.createElement('style'); st.textContent = 'html.mosaic-plugin:not(.mosaic-start-failed) .overlay{display:none!important}';
+    (document.head || document.documentElement).appendChild(st); document.documentElement.classList.add('mosaic-plugin'); }
+  const started = () => { const o = document.querySelector('.overlay'); return !!(o && o.hidden && MP.engine && MP.engine.ready); };
+  let startTries = 0;
   const autoStart = () => {
-    const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'START' && x.offsetParent !== null);
-    if (b) { b.click(); J.emitEvent('ready', {}); return; }
+    if (started()) { J.emitEvent('ready', {}); return; }
+    const b = [...document.querySelectorAll('.overlay button')].find((x) => x.textContent.trim() === 'START');
+    if (b) b.click();
+    // never leave the window without a way in: if the page has still not started after 8 s, its START button shows again
+    if (++startTries === 40) document.documentElement.classList.add('mosaic-start-failed');
     setTimeout(autoStart, 200);
   };
   window.addEventListener('load', () => { J.emitEvent('ready', {}); setTimeout(autoStart, 50); });
+  ['visibilitychange', 'focus', 'pageshow'].forEach((ev) => window.addEventListener(ev, () => { if (!started()) autoStart(); }));
+
+  /* ---------- the window reopens where it was closed ----------
+     A DAW destroys the plugin window when it is closed, and with it the page; the sound is kept (the project's state), and
+     so is the view: the page, LAYER A / B, the keyboard octave, SEQ's STEPS / ARP and the scroll position are sent to the
+     plugin as they change, kept with the project, and put back when the window opens again (or the project reloads). */
+  if (!FXO) {
+    const VIEW_KEY = 'mosaic-plugin-view';
+    const readView = () => {
+      const scroller = document.querySelector('.page.on');
+      const seq = document.querySelector('.sq-switch button.on');
+      return { page: (document.querySelector('nav.tabs>button.on[data-page]') || {}).dataset?.page || null,
+        layer: (document.querySelector('[data-edit].on') || {}).dataset?.edit || null,
+        octave: parseInt(String((document.getElementById('octLabel') || {}).textContent || '').replace(/^C/, ''), 10) || null,
+        seq: seq ? seq.dataset.v : null,
+        scrollY: Math.round(window.scrollY || 0), pageScroll: scroller ? Math.round(scroller.scrollTop) : 0 };
+    };
+    let wanted = null;
+    try {
+      const reloaded = sessionStorage.getItem(VIEW_KEY); sessionStorage.removeItem(VIEW_KEY);
+      const init = window.__JUCE__.initialisationData || {}, saved = init.mosaicView && init.mosaicView[0];
+      const raw = reloaded || saved;
+      if (raw && raw.length > 2) wanted = JSON.parse(raw);
+    } catch (e) { wanted = null; }
+    // keep the window blank until the view is back, so the opening page does not flash first (never longer than 4 s)
+    if (wanted && wanted.page && wanted.page !== 'play') {
+      const st = document.createElement('style'); st.textContent = 'html.mosaic-view-restoring body{visibility:hidden!important}';
+      (document.head || document.documentElement).appendChild(st); document.documentElement.classList.add('mosaic-view-restoring');
+    }
+    const shown = () => document.documentElement.classList.remove('mosaic-view-restoring');
+    setTimeout(shown, 4000);
+    let last = '', restoring = !!wanted;
+    const send = () => { if (restoring) return; const v = JSON.stringify(readView()); if (v !== last) { last = v; J.emitEvent('view', { view: v }); } };
+    const restore = (tries) => {
+      const tab = wanted.page && document.querySelector('nav.tabs>button[data-page="' + wanted.page + '"]');
+      if ((!started() || (wanted.page && !tab)) && tries < 60) { setTimeout(() => restore(tries + 1), 100); return; }
+      try {
+        if (tab && !tab.classList.contains('on')) tab.click();
+        const lb = wanted.layer && document.querySelector('[data-edit="' + wanted.layer + '"]');
+        if (lb && !lb.classList.contains('on')) lb.click();
+        if (wanted.octave) {
+          const lab = document.getElementById('octLabel'), oct = lab && lab.parentElement;
+          const cur = () => parseInt(String(lab.textContent).replace(/^C/, ''), 10);
+          const [up, down] = oct ? oct.querySelectorAll('button') : [];
+          for (let k = 0; k < 8 && up && down && cur() !== wanted.octave; k++) (cur() < wanted.octave ? up : down).click();
+        }
+        const sb = wanted.seq && document.querySelector('.sq-switch button[data-v="' + wanted.seq + '"]');
+        if (sb && !sb.classList.contains('on')) sb.click();
+      } catch (e) { console.error(e); }
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        try { window.scrollTo(0, wanted.scrollY || 0); const p = document.querySelector('.page.on'); if (p) p.scrollTop = wanted.pageScroll || 0; } catch (e) { /* layout only */ }
+        restoring = false; shown(); send();
+      }));
+    };
+    window.addEventListener('load', () => { if (wanted) restore(0); else send(); });
+    setInterval(send, 500);
+    window.addEventListener('pagehide', () => { restoring = false; send(); });
+    // the project reloads the page (restore, above): the view stays as it is
+    J.addEventListener('restore', () => { try { sessionStorage.setItem(VIEW_KEY, JSON.stringify(readView())); } catch (e) { /* no storage */ } });
+  }
 })();

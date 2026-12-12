@@ -4,7 +4,9 @@ import numpy as np
 from playwright.sync_api import sync_playwright
 D = '/tmp/mzwt'; SR = 48000; PORT = 8807
 bank = open(f'{D}/bank.json').read()
-open(f'{D}/table.html', 'w').write("""<!doctype html><script id="wt-bank-data" type="application/json">""" + bank + """</script>
+# the browser page gets the page's own bank: its fourier-module adds the Fourier tables at load, as in Mosaic (the C++ reads them from bank.json)
+page_bank = open(f'{D}/bank_page.json').read() if os.path.exists(f'{D}/bank_page.json') else bank
+open(f'{D}/table.html', 'w').write("""<!doctype html><script id="wt-bank-data" type="application/json">""" + page_bank + """</script>
 <script>window.engine = { ctx: null, gate: null, node: null, audioRenderer: 'worklet', state: { layers: { A: { enabled: true } } } };
 const __st = window.setTimeout; window.setTimeout = (f, ms) => 0; window.setInterval = () => 0;</script>
 <script src="wtcore.js"></script><script src="table.js"></script><script>
@@ -35,6 +37,10 @@ CASES = [
     ('lowpass', lab(cutoff=600, res=8), chord, None), ('octave', lab(octave=-2, table='WT05'), chord, None),
     ('starter', {'name': 'WT ' + json.loads(bank)['tables'][40]['name'], 'layers': {'A': {'enabled': True}}}, chord, None),
     ('modal', lab(table=[x['id'] for x in json.loads(bank)['tables'] if x['engine'] == 'modal'][0]), chord, None),
+    ('psy_zap', lab(table=[x['id'] for x in json.loads(bank)['tables'] if x['engine'] == 'psy_zap'][0], scan=.6), chord, None),
+    ('shepard', lab(table=[x['id'] for x in json.loads(bank)['tables'] if x['engine'] == 'shepard_riser'][0], scan=.3), chord, None),
+    ('fourier', lab(table='FOURIER-GAMELAN', scan=.3), chord, None),
+    ('harmdraw', lab(table='FOURIER', scan=.4, harm={"F": [{"a": [1, 0, 0.5, 0, 0, 0, 0.3, 0, 0, 0, 0, 0, 0, 0, 0, 0.2], "p": [0, 0, 1.2, 0, 0, 0, 3.0, 0, 0, 0, 0, 0, 0, 0, 0, 0.4], "w": ["saw", "sine", "tri", "sine", "sine", "sine", "square", "sine", "sine", "sine", "sine", "sine", "sine", "sine", "sine", "sine"]}, {"a": [0.2, 0.8, 0, 0.6, 0, 0, 0, 0.4, 0, 0, 0, 0, 0, 0, 0, 0], "p": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "w": ["sine", "square", "sine", "tri", "sine", "sine", "sine", "sine", "sine", "sine", "sine", "sine", "sine", "sine", "sine", "sine"]}]}), chord, None),
 ]
 only = os.environ.get('ONLY'); CASES = [c for c in CASES if not only or c[0] in only.split(',')]
 fails = 0

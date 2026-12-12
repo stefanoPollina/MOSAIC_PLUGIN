@@ -28,6 +28,12 @@ enum class StepLayer : int { any, A, B, AB };
 struct ModSrc { int code = 0; int lfoN = -1; };   // lfoN: the 4-char "l..N" index the prototype reads (charCode(3) - 49), or -1
 // destinations: 1..39 = the cross-destinations (X_DEST); then these
 enum Dest : int { D_none = 0, D_pitch = 40, D_cutoff, D_res, D_pwm, D_fm, D_pan, D_osc1, D_osc2, D_osc3, D_gate, D_drip, D_off };
+// the cross-engine destinations (trials 55-56): summed per voice; the plugin passes the newest voice's sums to TABLE, Elements and the page
+//   D_wtscan: TABLE's scan · D_env0+0..7: amp then filter A D S R (per voice, live) · D_mac0+0..3: the performance macros
+//   D_xi0+0..9: Elements FORCE POSITION DAMP WATER CUTOFF RESO MATERIAL SIZE DECAY BEAT · D_xi0+10..16: TABLE M1-M4, CUTOFF, RES, LEVEL
+enum MxDest : int { D_wtscan = 60, D_env0 = 61, D_mac0 = 69, D_xi0 = 73, D_mxEnd = 90 };
+constexpr int XI_N = 17, XI_EL = 10;
+// sources beside them: 20 = TABLE scan, 21 = TABLE MOTION, 22 = Elements' level
 
 struct Env { double a = NaN, d = NaN, s = NaN, r = NaN, delay = NaN, hold = NaN, curve = NaN, fade = NaN, velocity = NaN, depth = NaN; };
 struct Osc { OscWave wave = OscWave::missing; double octave = NaN, semi = NaN, fine = NaN, level = NaN, pwm = NaN, fold = NaN, ring = NaN, sync = NaN, xmod = NaN, sub = NaN; };

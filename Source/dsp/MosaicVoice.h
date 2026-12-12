@@ -40,6 +40,12 @@ public:
     // render frames starting at absolute time `now` (seconds); sr = sample rate
     void process (float* L, float* R, int frames, double now, double sr);
     int activeVoices() const { return activeCount; }
+    // the cross-engine bridge (trials 55-56). In: TABLE's scan and MOTION, Elements' level (targets, smoothed per block as the page does);
+    // mute: TABLE ONLY / Elements SOLO with a route to them, Mosaic's voices run silently to drive them. Out: the newest voice's sums.
+    void setMxSources (double scan, double motion, double elLevel) { mxST = scan; mxMT = motion; xiET = elLevel; }
+    void setMxMute (bool on) { mxMute = on; }
+    struct MxOut { bool live = false; double scan = 0, mac[4] {}, x[XI_N] {}; };
+    MxOut mxNewest() const;
     void scopeCopy (float* out160) const;         // the last 160 samples, oldest first (the meter's waveform)
     static uint64_t hashId (const char* s, size_t n);
 
@@ -63,6 +69,8 @@ private:
         double dripPh = 0, dripWait = 0, dripAge = 0, dripHit = 0, dripSize = 0.5, dripJit = 0, dripRatio = 0, dripAmp = 0, dripRate = 1;
         float dripDelay[32] {}; int dripDPos = 0; int splashN = 0;
         double stW = 0, spW = 0, dripKind = 1, dGuard = 1, dgLvl = 0;
+        // the cross-engine routes' sums (trials 55-56), from the last sample's matrix pass; kept across notes, as the page's voice objects keep theirs
+        double mxScan = 0, mxE[8] {}, mxM[4] {}, mxX[XI_N] {}; Env mxPA, mxPF;
     };
     void makeVoice (Voice& v);
     void noisePattern (double* a, bool pink);
@@ -77,6 +85,8 @@ private:
     double envShapeCoef (const Env& p, double time, double sr, double distance) const;
     void stepEnv (Stage stage, double value, const Env& p, bool gate, double sr, double wait);
     double sourceValue (const ModSrc& src, const Voice& v, double l1, double l2, double wheel, const double* lv) const;
+    const Env& mxEnvP (Voice& v, int filt, const Env& p);
+    double mxST = 0, mxMT = 0, xiET = 0, mxSS = 0, mxMS = 0, xiES = 0; bool mxMute = false;
 
     std::array<std::unique_ptr<Voice>, MAX_VOICES> voices;
     Rng rng;

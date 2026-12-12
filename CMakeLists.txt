@@ -67,8 +67,14 @@ juce_add_binary_data(MosaicUI NAMESPACE BinaryData SOURCES ui/index.html ui/wtba
 target_sources(MOSAIC PRIVATE
     Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/BrowserHost.cpp
     Source/dsp/MosaicVoice.cpp Source/dsp/MosaicState.cpp Source/dsp/MosaicFx.cpp
-    Source/dsp/TableEngine.cpp Source/dsp/WtCore.cpp Source/dsp/PeriodicOsc.cpp)
+    Source/dsp/TableEngine.cpp Source/dsp/WtCore.cpp Source/dsp/PeriodicOsc.cpp
+    Source/formula/jsrt.cpp Source/formula/FormulaExpr.cpp Source/formula/FormulaGen.cpp Source/formula/FormulaHost.cpp
+    Source/elements/ElementsCore.cpp Source/elements/ElementsBreath.cpp Source/elements/ElementsHost.cpp
+    Source/orb/OrbCore.cpp Source/orb/OrbMixer.cpp)
+# Resonant Elements renders the page's arithmetic to the bit: no fused multiply-add (clang contracts by default on arm64)
+set_source_files_properties(Source/elements/ElementsCore.cpp Source/elements/ElementsBreath.cpp Source/orb/OrbCore.cpp PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
 target_include_directories(MOSAIC PRIVATE Source)
+target_compile_definitions(MOSAIC PRIVATE _USE_MATH_DEFINES)   # M_PI and friends on MSVC (the Formula engine)
 target_compile_definitions(MOSAIC PUBLIC
     JUCE_WEB_BROWSER=1
     JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1

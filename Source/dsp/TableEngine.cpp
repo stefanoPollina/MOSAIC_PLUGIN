@@ -86,9 +86,33 @@ wa::WavePtr waveFrom (const std::vector<float>& re, const std::vector<float>& im
 }
 } // namespace
 
+namespace
+{
+void sigOf (const Value& v, std::string& o)   // a compact, exact text form of a JSON value (for cache keys)
+{
+    char b[32];
+    switch (v.type)
+    {
+        case Value::Null: o += 'n'; break;
+        case Value::Bool: o += v.b ? 't' : 'f'; break;
+        case Value::Number: std::snprintf (b, sizeof b, "%.17g", v.num); o += b; break;
+        case Value::String: o += '"'; o += v.str; o += '"'; break;
+        case Value::Array: o += '['; for (auto& x : v.arr) { sigOf (x, o); o += ','; } o += ']'; break;
+        case Value::Object: o += '{'; for (auto& [k, x] : v.obj) { o += k; o += ':'; sigOf (x, o); o += ','; } o += '}'; break;
+    }
+}
+}
+
+const Value* tableDef (const wt::Bank& bank, const TableSettings& s, Value& tmp)
+{
+    const Value* def = bank.find (s.table); if (! def) return nullptr;
+    if (s.table == "FOURIER" && s.harm.isObject()) { tmp = *def; tmp.obj["params"] = s.harm; return &tmp; }   // params: c.getS().harm || DEFAULT
+    return def;
+}
+
 std::shared_ptr<TableWaves> buildTableWaves (const wt::Bank& bank, const TableSettings& S, double sr)
 {
-    auto w = std::make_shared<TableWaves>(); const Value* def = bank.find (S.table); if (! def) return nullptr;
+    Value tmp; auto w = std::make_shared<TableWaves>(); const Value* def = tableDef (bank, S, tmp); if (! def) return nullptr;
     wt::Macros mv; mv.given = true; mv.M1 = S.M1; mv.M2 = S.M2; mv.M3 = S.M3; mv.M4 = S.M4;
     const auto st = wt::renderStereo (*def, S.scan, bank, mv);
     std::vector<float> re, im; wt::waveCoefficients (st.L, 512, re, im);
@@ -109,7 +133,7 @@ void TableEngine::prepare (double sampleRate)
 
 std::string TableEngine::waveKey() const
 {
-    char b[256]; std::snprintf (b, sizeof b, "%s|%.17g|%.17g|%.17g|%.17g|%.17g", S.table.c_str(), S.scan, S.M1, S.M2, S.M3, S.M4); return b;
+    char b[256]; std::snprintf (b, sizeof b, "%s|%.17g|%.17g|%.17g|%.17g|%.17g", S.table.c_str(), S.scan, S.M1, S.M2, S.M3, S.M4); return b + tableSig (S);
 }
 
 std::vector<std::string> TableEngine::starterNames() const
@@ -135,6 +159,7 @@ TableSettings TableEngine::parseSettings (const Value& state, const wt::Bank& bk
         if (w["follow"].type == Value::String) n.follow = w["follow"].str;
         if (w["mode"].type == Value::String) n.mode = w["mode"].str;
         n.motion = normMotion (w["motion"]);
+        if (w["harm"].isObject()) { n.harm = w["harm"]; n.harmSig.clear(); sigOf (n.harm, n.harmSig); }
     }
     else if (starter) n = starterFor (*starter);
     else n.on = false;
@@ -254,7 +279,7 @@ void TableEngine::setWaves (std::shared_ptr<TableWaves> w, double now)
             p.wave[(size_t) next] = p.right ? waves->R[(size_t) mi] : waves->L[(size_t) mi];
             for (int z = 0; z < 2; ++z) { auto& g = p.gain[(size_t) z]; g.cancelFrom (t); g.setValueAt (z == v->pairSide ? 1 : 0, t); g.linearRampTo (z == next ? 1 : 0, t + .025); }
         }
-        v->pairSide = next;
+        v->pairSide = next; v->frame = -1;   // trial 55: the matrix frame is applied again on its next tick
     }
 }
 
@@ -324,13 +349,13 @@ bool TableEngine::usesScan() const
 
 std::string TableEngine::motionKeyFor (const TableSettings& s)
 {
-    char b[200]; std::snprintf (b, sizeof b, "%s|%.17g|%.17g|%.17g|%.17g", s.table.c_str(), s.M1, s.M2, s.M3, s.M4); return b;
+    char b[200]; std::snprintf (b, sizeof b, "%s|%.17g|%.17g|%.17g|%.17g", s.table.c_str(), s.M1, s.M2, s.M3, s.M4); return b + tableSig (s);
 }
 
 std::shared_ptr<TableWaves> TableEngine::buildMotionFrame (const wt::Bank& bk, const TableSettings& s, int idx, double sampleRate)
 {
     // one full-band wave per scan step (the browser band-limits it per pitch)
-    auto w = std::make_shared<TableWaves>(); const Value* def = bk.find (s.table); if (! def) return nullptr;
+    Value tmp; auto w = std::make_shared<TableWaves>(); const Value* def = tableDef (bk, s, tmp); if (! def) return nullptr;
     wt::Macros mv; mv.given = true; mv.M1 = s.M1; mv.M2 = s.M2; mv.M3 = s.M3; mv.M4 = s.M4;
     const auto st = wt::renderStereo (*def, idx / 16.0, bk, mv); std::vector<float> re, im;
     wt::waveCoefficients (st.L, 512, re, im); w->L[0] = waveFrom (re, im, 512, sampleRate);
@@ -361,7 +386,7 @@ void TableEngine::motionTick (double now, double horizon)
             const double t = std::max (v.mNext, now); const StepMods o = stepMods (v.mStep); const double tc = .0015 + S.motion.slew * dur * .45;
             if (scanOn)
             {
-                const int idx = (int) std::lround (clampd (S.scan + o.scan, 0, 1) * 16);
+                const int idx = (int) std::lround (clampd (S.scan + o.scan + mxOff, 0, 1) * 16);
                 if (idx != v.frame)
                 {
                     if (now < v.xEnd) break;
@@ -383,6 +408,50 @@ void TableEngine::motionTick (double now, double horizon)
             ++v.mStep; v.mNext = stepTime (v.mStep);
         }
     }
+}
+
+// ---------------- the MOD matrix bridge (the page's mxApply / mxSources) ----------------
+void TableEngine::setMx (double scanSum, bool live, double now)
+{
+    mxOff = live ? clampd (scanSum, -1, 1) : 0;
+    mxApply (now);
+}
+
+void TableEngine::mxApply (double now)
+{
+    const bool scanOn = S.motion.on && usesScan(); const int idx = (int) std::lround (clampd (S.scan + mxOff, 0, 1) * 16);
+    for (auto& vp : voices)
+    {
+        Voice& v = *vp; if (v.rel || (v.mot && scanOn)) continue;
+        if (v.frame < 0 && mxOff == 0) continue;
+        if (idx == v.frame || now < v.xEnd) continue;
+        auto fw = frameWave (idx); if (! fw) continue;
+        const double fade = .012, t = now + .002; const int side = 1 - v.pairSide;
+        for (auto& p : v.pairs)
+        {
+            p.wave[(size_t) side] = p.right && fw->stereo ? fw->R[0] : fw->L[0];
+            for (int z = 0; z < 2; ++z) { auto& g = p.gain[(size_t) z]; g.cancelFrom (t); g.setValueAt (z == side ? 0 : 1, t); g.linearRampTo (z == side ? 1 : 0, t + fade); }
+        }
+        v.pairSide = side; v.frame = idx; v.xEnd = t + fade + .002;
+    }
+}
+
+void TableEngine::mxSources (double now, double& scan, double& motion) const
+{
+    scan = S.scan + mxOff; motion = 0;
+    if (S.motion.on)
+    {
+        const long long n = firstStep (now) - 1; const StepMods o = stepMods (n); if (usesScan()) scan += o.scan;
+        const auto w = laneWeights(); const int k = (int) (((n % 16) + 16) % 16); double sum = 0, wt = 0;
+        for (int i = 0; i < 8; ++i)
+        {
+            if (w[(size_t) i] <= 0) continue; const auto& L = S.motion.lanes[(size_t) i]; const double st = L.steps[(size_t) k];
+            const double v = L.rnd[(size_t) k] ? hash01 (n, i) : std::min (1.0, L.semis ? st / 12 : st / 10);
+            sum += v * w[(size_t) i]; wt += w[(size_t) i];
+        }
+        if (wt != 0) motion = 2 * sum / wt - 1;
+    }
+    scan = 2 * clampd (scan, 0, 1) - 1;
 }
 
 // ---------------- audio ----------------

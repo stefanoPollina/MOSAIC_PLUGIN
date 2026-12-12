@@ -1,0 +1,146 @@
+// ElementsHost end to end, as PluginProcessor drives it (128-frame quanta, render-clock seconds)
+#include "elements/ElementsHost.h"
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+using namespace mosaic;
+static int fails = 0;
+static void check (bool ok, const char* what) { std::printf ("%s  %s\n", ok ? "PASS" : "FAIL", what); if (! ok) ++fails; }
+struct Run { double bus = 0, dry = 0; };
+// the page's elementsLab, with some keys changed (",\"key\":value" pairs replace the defaults: no duplicate keys)
+static std::string lab (const char* extra)
+{
+    std::vector<std::pair<std::string, std::string>> kv = { { "on", "true" }, { "follow", "\"AB\"" }, { "mode", "\"solo\"" }, { "bus", "true" }, { "voices", "6" }, { "level", "0.8" },
+        { "inst", "\"bowl\"" }, { "excite", "\"strike\"" }, { "mallet", "\"auto\"" }, { "force", "0.5" }, { "rate", "0.5" }, { "octave", "0" },
+        { "size", "0.5" }, { "material", "0.6" }, { "decay", "0.5" }, { "position", "0.5" }, { "damp", "0" }, { "beat", "0.5" }, { "water", "0" }, { "hold", "\"auto\"" }, { "repeat", "true" }, { "choke", "-1" },
+        { "air", "0.5" }, { "overblow", "0.5" }, { "vibrato", "0.2" }, { "vowel", "0.35" }, { "growl", "0" }, { "snap", "false" }, { "tonic", "-1" }, { "mouth", "false" }, { "human", "0" }, { "mCycle", "1" }, { "mPos", "[0,0.5]" }, { "mDur", "[0.5,0.5]" }, { "mCode", "[1,0]" }, { "mVel", "[0.85,0.85]" }, { "mGl", "[0.006,0.045]" }, { "mVox", "[-99,-99]" }, { "mBend", "[0,0]" } };
+    std::string e = extra; size_t i = 0;
+    while ((i = e.find ("\"", i)) != std::string::npos)
+    {
+        const size_t k2 = e.find ("\"", i + 1), colon = e.find (':', k2), end = e.find (",\"", colon);
+        const std::string key = e.substr (i + 1, k2 - i - 1), val = e.substr (colon + 1, end == std::string::npos ? std::string::npos : end - colon - 1);
+        for (auto& p : kv) if (p.first == key) p.second = val;
+        if (end == std::string::npos) break; i = end + 1;
+    }
+    std::string s = "{"; for (auto& p : kv) s += (s.size() > 1 ? "," : "") + ("\"" + p.first + "\":" + p.second); return s + "}";
+}
+static Run play (ElementsHost& h, double sr, double secs, long long& frame, const std::vector<std::pair<double, int>>& ons = {})
+{
+    Run r; const int Q = (int) std::ceil (secs * sr / 128);
+    for (int q = 0; q < Q; ++q)
+    {
+        float bL[128] {}, bR[128] {}, dL[128] {}, dR[128] {};
+        for (auto& o : ons) if (o.first >= frame / sr && o.first < (frame + 128) / sr) { h.noteOn (1, o.second, 100, 0, o.first); h.noteOn (2, o.second, 100, 1, o.first); }
+        h.process (bL, bR, dL, dR, frame);
+        for (int i = 0; i < 128; ++i) { r.bus = std::max (r.bus, (double) std::abs (bL[i])); r.dry = std::max (r.dry, (double) std::abs (dL[i])); }
+        frame += 128;
+    }
+    return r;
+}
+int main()
+{
+    const double sr = 48000; ElementsHost h; h.prepare (sr); long long f = 0;
+    h.setPatch (""); auto r = play (h, sr, 0.5, f, { { 0.1, 48 } }); check (r.bus == 0 && r.dry == 0 && ! h.replaces(), "no elementsLab: silent, not SOLO");
+    h.setPatch (lab ("")); r = play (h, sr, 1, f, { { f / sr + 0.05, 48 } }); check (r.bus > 0.05 && r.dry == 0 && h.replaces(), "on, SOLO, BUS on: into the FX bus only");
+    h.panic(); play (h, sr, 0.1, f);
+    // A+B: one key arrives once per layer; it plays once (same peak as a single layer)
+    ElementsHost a; a.prepare (sr); a.setPatch (lab ("")); long long fa = 0; float bL[128] {}, bR[128] {}, dL[128] {}, dR[128] {}; a.process (bL, bR, dL, dR, fa); fa += 128;
+    ElementsHost b; b.prepare (sr); b.setPatch (lab (",\"follow\":\"A\"")); long long fb = 0; b.process (bL, bR, dL, dR, fb); fb += 128;
+    auto ra = play (a, sr, 1, fa, { { 0.05, 48 } }), rb = play (b, sr, 1, fb, { { 0.05, 48 } });
+    check (std::abs (ra.bus - rb.bus) < 1e-9, "A+B: a key sent for both layers plays once");
+    // FOLLOW B ignores layer A
+    ElementsHost c; c.prepare (sr); c.setPatch (lab (",\"follow\":\"B\"")); long long fc = 0; c.process (bL, bR, dL, dR, fc); fc += 128;
+    c.noteOn (7, 48, 100, 0, 0.01); auto rc = play (c, sr, 0.5, fc); check (rc.bus == 0, "FOLLOW B: layer A's notes are not played");
+    // BUS off: to the master
+    h.setPatch (lab (",\"bus\":false,\"mode\":\"blend\"")); r = play (h, sr, 1, f, { { f / sr + 0.05, 50 } }); check (r.dry > 0.05 && r.bus == 0 && ! h.replaces(), "BUS off, BLEND: straight to the master, not SOLO");
+    // off: fades out, then silent
+    h.setPatch (lab (",\"on\":false")); r = play (h, sr, 0.3, f); auto r2 = play (h, sr, 0.3, f);
+    check (r2.bus == 0 && r2.dry == 0 && h.activeVoices() == 0 && ! h.replaces(), "switched off: fades, then silent, no voices");
+    // a sample-rate change
+    ElementsHost s; s.prepare (44100); s.setPatch (lab ("")); long long fs = 0; auto rs = play (s, 44100, 1, fs, { { 0.05, 48 } }); check (rs.bus > 0.05, "44.1 kHz plays");
+    // CPU: six gong voices
+    ElementsHost g; g.prepare (sr); g.setPatch (lab (",\"inst\":\"gong\",\"voices\":6")); long long fg = 0;
+    std::vector<std::pair<double, int>> six; for (int k = 0; k < 6; ++k) six.push_back ({ 0.01 + k * 0.01, 36 + 5 * k });
+    const auto t0 = std::chrono::steady_clock::now(); play (g, sr, 4, fg, six); const double secs = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+    std::printf ("info  6 gong voices: %.1f %% of one core\n", 100 * secs / 4);
+    ElementsHost o; o.prepare (sr); o.setPatch (lab (",\"inst\":\"oceandrum\",\"excite\":\"rub\",\"voices\":6")); long long fo = 0;
+    const auto t1 = std::chrono::steady_clock::now(); play (o, sr, 4, fo, six); const double s2 = std::chrono::duration<double> (std::chrono::steady_clock::now() - t1).count();
+    std::printf ("info  6 ocean drum voices (rub, the heaviest): %.1f %% of one core\n", 100 * s2 / 4);
+    // a knob moved while a note rings (SEQ automation sends a new state): the ringing note follows (OCTAVE -1 halves its pitch)
+    {
+        ElementsHost k; k.prepare (sr); k.setPatch (lab (",\"decay\":0.9")); long long fk = 0; float a[128] {}, b[128] {}, c[128] {}, d2[128] {};
+        k.process (a, b, c, d2, fk); fk += 128; k.noteOn (9, 48, 100, 0, fk / sr);
+        // energy at a frequency over the next `quanta` blocks (Goertzel)
+        auto at = [&] (int quanta, double f1, double f2, double& e1, double& e2) { double c1 = 2 * std::cos (2 * 3.141592653589793 * f1 / sr), c2 = 2 * std::cos (2 * 3.141592653589793 * f2 / sr), a1 = 0, b1 = 0, a2 = 0, b2 = 0;
+            for (int q = 0; q < quanta; ++q) { float x[128] {}, y[128] {}, u[128] {}, w[128] {}; k.process (x, y, u, w, fk); fk += 128;
+                for (int i = 0; i < 128; ++i) { double t = x[i] + c1 * a1 - b1; b1 = a1; a1 = t; t = x[i] + c2 * a2 - b2; b2 = a2; a2 = t; } }
+            e1 = a1 * a1 + b1 * b1 - c1 * a1 * b1; e2 = a2 * a2 + b2 * b2 - c2 * a2 * b2; };
+        double hi1, lo1, hi2, lo2; at (40, 523.25, 261.63, hi1, lo1); at (375, 523.25, 261.63, hi1, lo1);
+        k.setPatch (lab (",\"decay\":0.9,\"octave\":-1")); at (40, 523.25, 261.63, hi2, lo2); at (375, 523.25, 261.63, hi2, lo2);
+        check (hi1 > lo1 * 100 && lo2 > hi2 * 100, "a knob moved on a ringing note (OCTAVE -1): the note itself drops from 523 to 262 Hz");
+        std::printf ("info  before: 523 Hz %.3g, 262 Hz %.3g; after: 523 Hz %.3g, 262 Hz %.3g\n", hi1, lo1, hi2, lo2);
+    {   // expressive play through the host: a held bowl strike turns into a rub (HOLD auto, not none); the mod wheel and aftertouch press harder; bend moves POSITION
+        auto tail = [&] (const char* extra, double wheel, double touch) {
+            ElementsHost x; x.prepare (sr); x.setPatch (lab (extra)); long long fx = 0;
+            if (wheel > 0) x.modWheel (wheel, 0.0); if (touch > 0) x.aftertouch (touch, 0.0);
+            play (x, sr, 2.5, fx, { { 0.05, 48 } }); return play (x, sr, 1, fx).bus; };
+        const double none = tail (",\"hold\":\"none\"", 0, 0), autoRub = tail ("", 0, 0);
+        check (autoRub > none * 1.2, "HOLD auto: a held bowl strike goes on into a rub (louder tail than HOLD none)");
+        const double rub0 = tail (",\"excite\":\"rub\",\"hold\":\"none\"", 0, 0), rubW = tail (",\"excite\":\"rub\",\"hold\":\"none\"", 1, 0), rubT = tail (",\"excite\":\"rub\",\"hold\":\"none\"", 0, 1);
+        check (rubW > rub0 * 1.2 && std::abs (rubW - rubT) < 1e-9, "mod wheel or aftertouch at full: a rub presses harder (the larger of the two counts)");
+        {   // CHOKE: the counter in the patch going up silences what rings
+            ElementsHost x; x.prepare (sr); x.setPatch (lab (",\"choke\":1")); long long fx = 0; play (x, sr, 0.5, fx, { { 0.05, 48 } });
+            x.setPatch (lab (",\"choke\":2")); play (x, sr, 0.3, fx); const double after = play (x, sr, 0.3, fx).bus;
+            ElementsHost y; y.prepare (sr); y.setPatch (lab (",\"choke\":1")); long long fy = 0; play (y, sr, 0.5, fy, { { 0.05, 48 } }); play (y, sr, 0.3, fy); const double ring = play (y, sr, 0.3, fy).bus;
+            std::printf ("info  choke: after %.5f ring %.5f\n", after, ring); check (after < ring * 0.01, "CHOKE: the counter going up fades everything out");
+        }
+        std::printf ("info  tail peaks: strike %.3f, strike->rub %.3f; rub %.3f, wheel %.3f, aftertouch %.3f\n", none, autoRub, rub0, rubW, rubT);
+    }
+    }
+    {   // BREATH & AIR (trial 57) through the host: a blown note holds while the key is down and stops after; CC2 is breath; every breath instrument speaks
+        auto held = [&] (const char* extra, double cc2, double wheel, double rate) {
+            ElementsHost x; x.prepare (rate); x.setPatch (lab (extra)); long long fx = 0; float a[128] {}, b[128] {}, c[128] {}, d2[128] {}; x.process (a, b, c, d2, fx); fx += 128;
+            if (cc2 > 0) x.breath (cc2, fx / rate); if (wheel > 0) x.modWheel (wheel, fx / rate);
+            x.noteOn (5, 60, 100, 0, fx / rate); x.noteOn (6, 60, 100, 1, fx / rate);
+            play (x, rate, 0.5, fx); const double during = play (x, rate, 1.0, fx).bus;
+            x.noteOff (5, fx / rate); x.noteOff (6, fx / rate); play (x, rate, 3.0, fx); const double after = play (x, rate, 0.3, fx).bus;
+            return std::array<double, 3> { during, after, (double) x.activeVoices() }; };
+        const auto naf = held (",\"inst\":\"naf\",\"excite\":\"blow\"", 0, 0, 48000);
+        check (naf[0] > 0.05 && naf[1] == 0 && naf[2] == 0, "Native American flute: sounds while held, silent and no voices after release");
+        const auto quiet = held (",\"inst\":\"naf\",\"excite\":\"blow\",\"force\":0", 0, 0, 48000), cc = held (",\"inst\":\"naf\",\"excite\":\"blow\",\"force\":0", 0.9, 0, 48000), wh = held (",\"inst\":\"naf\",\"excite\":\"blow\",\"force\":0", 0, 0.9, 48000);
+        check (cc[0] > quiet[0] * 1.5 && std::abs (cc[0] - wh[0]) < 1e-9, "CC2 blows harder (as much as the mod wheel at the same value)");
+        std::printf ("info  breath: force 0 %.3f, CC2 0.9 %.3f, wheel 0.9 %.3f\n", quiet[0], cc[0], wh[0]);
+        for (const char* ins : { "fujara\",\"excite\":\"cascade", "shakuhachi\",\"excite\":\"sigh", "didgeridoo\",\"excite\":\"pulse", "conch\",\"excite\":\"swell" })
+        {
+            std::string e = std::string (",\"inst\":\"") + ins + "\""; const auto r1 = held (e.c_str(), 0, 0, 44100);
+            std::printf ("info  %s at 44.1 kHz: %.3f\n", e.c_str(), r1[0]); check (r1[0] > 0.02 && r1[2] == 0, "a breath instrument speaks at 44.1 kHz and ends");
+        }
+        {   // CPU: one breath voice for 10 s of audio
+            for (const char* ins : { "naf", "didgeridoo" })
+            {
+                std::string e = std::string (",\"inst\":\"") + ins + "\",\"excite\":\"blow\"";
+                ElementsHost x; x.prepare (48000); x.setPatch (lab (e.c_str())); long long fx = 0; play (x, 48000, 0.01, fx); x.noteOn (5, 48, 100, 0, fx / 48000.0);
+                const auto t0 = std::chrono::steady_clock::now(); play (x, 48000, 10, fx);
+                const double secs = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+                std::printf ("info  CPU %s (one voice, sounding %d): %.2f %% of one core\n", ins, x.activeVoices(), secs / 10 * 100);
+            }
+        }
+    }
+    {   // the breath phrase (trial 59) through the host: the SEQ's clock (Clock anchor + step gates) moves the pattern; MOUTH off ignores it
+        auto run = [&] (const char* extra, double anchor) {
+            ElementsHost x; x.prepare (48000); x.setPatch (lab (extra)); x.setTempo (120); long long fx = 0; play (x, 48000, 0.01, fx);
+            x.noteOn (5, 36, 100, 0, fx / 48000.0); if (anchor > 0) x.seqClock (anchor);
+            std::vector<float> out; for (int q = 0; q < 48000 * 3 / 128; ++q) { float a[128] {}, b[128] {}, c[128] {}, d2[128] {};
+                if (anchor > 0) for (double g = anchor; g < 3; g += 0.125) if (g >= fx / 48000.0 && g < (fx + 128) / 48000.0) x.seqStep (g);   // 16th-note gates
+                x.process (a, b, c, d2, fx); fx += 128; out.insert (out.end(), a, a + 128); }
+            return out; };
+        const char* stops = ",\"inst\":\"didgeridoo\",\"excite\":\"blow\",\"mouth\":true";   // the phrase 'Tuh .' twice a beat (the lab defaults)
+        const auto free1 = run (stops, -1), seqA = run (stops, 0.31), seqB = run (stops, 0.31 + 0.125);
+        check (free1 != seqA && seqA != seqB, "PHRASE: the SEQ's clock moves the phrase (a later anchor shifts it)");
+        const char* off = ",\"inst\":\"didgeridoo\",\"excite\":\"blow\",\"mouth\":false";
+        check (run (off, -1) == run (off, 0.31), "PHRASE off: the SEQ's clock changes nothing");
+    }
+    std::printf ("%s\n", fails ? "SOME CHECKS FAILED" : "all checks pass"); return fails ? 1 : 0;
+}
