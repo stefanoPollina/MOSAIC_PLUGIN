@@ -11,6 +11,7 @@
 #include "dsp/TableEngine.h"
 #include "formula/FormulaHost.h"
 #include "elements/ElementsHost.h"
+#include "orb/OrbMixer.h"
 
 class BrowserHost;
 
@@ -94,7 +95,7 @@ public:
 
 private:
     // ---- the engines (audio thread) ----
-    double sr = 48000; mosaic::VoiceEngine voice; mosaic::MosaicFx fx; mosaic::TableEngine table; mosaic::FormulaHost formula; mosaic::ElementsHost elements;
+    double sr = 48000; mosaic::VoiceEngine voice; mosaic::MosaicFx fx; mosaic::TableEngine table; mosaic::FormulaHost formula; mosaic::ElementsHost elements; mosaic::orb::Mixer orbMix;
     std::shared_ptr<mosaic::wt::Bank> wtBank;
 
     // parsed state, handed from the message thread to the audio thread
@@ -104,6 +105,7 @@ private:
         mosaic::TableSettings tableSettings; std::shared_ptr<mosaic::TableWaves> waves; std::map<int, std::shared_ptr<mosaic::TableWaves>> motion; std::string motionKey;
         juce::AudioBuffer<float> impulse; double impulseSeconds = 0; bool hasImpulse = false;
         bool aOn = true, bOn = true; int polyphony = 8; double glide = 0;
+        mosaic::orb::Snapshot orb;   // ORB (trial 60): the point mixes the engines
     };
     std::atomic<Pack*> pending { nullptr }, retired { nullptr };
     std::unique_ptr<Pack> live;            // owned by the audio thread once installed

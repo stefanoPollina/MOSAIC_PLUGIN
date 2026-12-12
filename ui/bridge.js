@@ -296,7 +296,10 @@
         send({ type: 'state', slim: this.slimState(s), fx: s.fx || {}, master: s.master, bpm: (s.seq && s.seq.bpm) || 120, name: s.name || '', wtLab: s.wtLab || null,
           formulaLab: s.formulaLab || null, keyBase: keyBaseNow(),
           elementsLab: window.MosaicElements ? Object.assign({}, window.MosaicElements.S) : (s.elementsLab || null),
-          aOn: !(L.A && L.A.enabled === false), bOn: !(L.B && L.B.enabled === false), polyphony: s.polyphony || 8, glide: s.glide || 0 });
+          aOn: !(L.A && L.A.enabled === false), bOn: !(L.B && L.B.enabled === false), polyphony: s.polyphony || 8, glide: s.glide || 0,
+          // ORB (trial 60): its settings, the layers' oscillators (LINK), which engines are on
+          orb: s.orb || null, orbLayers: Object.fromEntries(['A', 'B'].filter((k) => L[k]).map((k) => [k, { fmRatio: L[k].fmRatio, fmIndex: L[k].fmIndex, pdDepth: L[k].pdDepth, osc: [(L[k].osc || [])[0] || {}] }])),
+          orbOn: { w: !!(s.wtLab && s.wtLab.on), f: !!(s.formulaLab && s.formulaLab.on), e: !!(window.MosaicElements ? window.MosaicElements.S.on : s.elementsLab && s.elementsLab.on) } });
         J.emitEvent('ui', { state: JSON.stringify(s) });
         slotsOut();
       }

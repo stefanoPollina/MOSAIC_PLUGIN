@@ -74,6 +74,7 @@ void MosaicProcessor::prepareToPlay (double sampleRate, int)
     table.prepare (sr);
     formula.prepare (sr);
     elements.prepare (sr);
+    orbMix.prepare (sr);
     ringL.assign (1 << 16, 0.f); ringR.assign (1 << 16, 0.f);
     renderedFrames = 0; hostFrames = 0; ringRead = 0;
     setLatencySamples (128);
@@ -141,6 +142,11 @@ void MosaicProcessor::installState (const juce::var& m)
     // Resonant Elements: the settings in effect, as the page's Elements decided them (none: off)
     elements.setPatch (m["elementsLab"].isObject() ? juce::JSON::toString (m["elementsLab"], true).toStdString() : std::string());
     elements.setTempo ((double) m["bpm"] > 0 ? (double) m["bpm"] : 120.0);   // the rhythmic mouth runs at the SEQ's tempo
+    // ORB (trial 60): its settings, the layers' oscillators for LINK, which engines are on, the tempo
+    {
+        juce::DynamicObject::Ptr ob = new juce::DynamicObject(); ob->setProperty ("orb", m["orb"]); ob->setProperty ("layers", m["orbLayers"]); ob->setProperty ("on", m["orbOn"]); ob->setProperty ("bpm", m["bpm"]);
+        p->orb = mosaic::orb::parse (juce::JSON::toString (juce::var (ob.get()), true).toStdString());
+    }
     p->aOn = (bool) m["aOn"]; p->bOn = (bool) m["bOn"]; p->polyphony = juce::jmax (1, (int) m["polyphony"]); p->glide = (double) m["glide"];
     if (auto* old = pending.exchange (p))
     {
@@ -217,6 +223,7 @@ void MosaicProcessor::handle (const Msg& m, double now)
             if (elSolo ? ghostEl : (! formula.replaces() && (! table.replaces() || ghostMx))) { Event e; e.type = EvType::on; e.id = m.id; e.note = m.note; e.vel = m.vel; e.glide = m.glide; e.legato = m.legato; e.layer = m.layer; e.time = m.time; voice.post (e); }
             if (! m.cancel && ! elSolo) { table.noteOn (m.tableId, m.note, m.vel, m.layer ? "B" : "A", m.time, aOn, now); formula.noteOn (m.tableId, m.note, m.layer); }
             if (! m.cancel) elements.noteOn (m.tableId, m.note, m.vel, m.layer, m.time);
+            if (! m.cancel) orbMix.noteOn (m.time);
             break;
         }
         case Msg::Off: { Event e; e.type = EvType::off; e.id = m.id; e.time = m.time; voice.post (e); table.noteOff (m.tableId, m.time, now); formula.noteOff (m.tableId); elements.noteOff (m.tableId, m.time); break; }
@@ -224,8 +231,8 @@ void MosaicProcessor::handle (const Msg& m, double now)
         case Msg::Mod: { Event e; e.type = EvType::mod; e.value = m.value; e.time = m.time; voice.post (e); elements.modWheel (m.value, m.time); break; }
         case Msg::Sustain: { Event e; e.type = EvType::sustain; e.on = m.on; e.time = m.time; voice.post (e); table.sustain (m.on, now); elements.sustain (m.on, m.time); break; }
         case Msg::Panic: voice.panic(); table.panic (now); formula.panic(); elements.panic(); break;
-        case Msg::Gate: fx.setGate (m.value, m.time, m.cancel); if (! m.cancel) elements.seqStep (m.time); break;
-        case Msg::Clock: voice.setClockAnchor (m.value); elements.seqClock (m.value); break;
+        case Msg::Gate: fx.setGate (m.value, m.time, m.cancel); if (! m.cancel) { elements.seqStep (m.time); orbMix.gate (m.time); } break;
+        case Msg::Clock: voice.setClockAnchor (m.value); elements.seqClock (m.value); orbMix.clock (m.value); break;
         case Msg::RecStart: recBegin = (long long) m.time; recEnd = (long long) m.t2; recStarted = false; recActive = true; break;
         case Msg::RecStop: if (recActive) { recActive = false; recDoneFlag = true; } break;
     }
@@ -304,6 +311,7 @@ void MosaicProcessor::renderQuantum()
         if (p->waves) table.setWaves (p->waves, now);
         if (! p->motionKey.empty()) table.setMotionFrames (p->motion, p->motionKey);
         aOn = p->aOn; bOn = p->bOn; polyphony = p->polyphony; glideTime = p->glide;
+        orbMix.take (p->orb);
         // the previous pack goes back to the message thread to be freed there
         if (live) delete retired.exchange (live.release());
         live.reset (p);
@@ -329,13 +337,33 @@ void MosaicProcessor::renderQuantum()
         }
     }
     for (int i = 0; i < 128; ++i) fm[i] = 0.5f * (L[i] + R[i]);
-    table.process (L, R, fm, 128, frame);
-    const bool formulaWasSolo = formula.replaces();
-    formula.process (L, R, dL, dR);   // BUS on: into the FX with the rest; BUS off: dL/dR, added at Mosaic's master
-    if (! formulaWasSolo && formula.replaces()) voice.panic();   // Formula SOLO: Mosaic's own voices fall silent
-    const bool elementsWasSolo = elements.replaces();
-    elements.process (L, R, dL, dR, frame);   // BUS on: into the FX; off: dL / dR, at Mosaic's master (as Formula)
-    if (! elementsWasSolo && elements.replaces()) { voice.panic(); table.panic (now); formula.panic(); }   // Elements SOLO: the others fall silent
+    if (! orbMix.engaged())
+    {
+        table.process (L, R, fm, 128, frame);
+        const bool formulaWasSolo = formula.replaces();
+        formula.process (L, R, dL, dR);   // BUS on: into the FX with the rest; BUS off: dL/dR, added at Mosaic's master
+        if (! formulaWasSolo && formula.replaces()) voice.panic();   // Formula SOLO: Mosaic's own voices fall silent
+        const bool elementsWasSolo = elements.replaces();
+        elements.process (L, R, dL, dR, frame);   // BUS on: into the FX; off: dL / dR, at Mosaic's master (as Formula)
+        if (! elementsWasSolo && elements.replaces()) { voice.panic(); table.panic (now); formula.panic(); }   // Elements SOLO: the others fall silent
+    }
+    else
+    {
+        // ORB (trial 60): each engine on its own, then the point's mix of them (MOSAIC's own sound still feeds WT's FM, unmixed)
+        float mL[128], mR[128], wL[128] {}, wR[128] {}, fL[128] {}, fR[128] {}, fdL[128] {}, fdR[128] {}, eL[128] {}, eR[128] {}, edL[128] {}, edR[128] {};
+        std::memcpy (mL, L, sizeof mL); std::memcpy (mR, R, sizeof mR);
+        table.process (wL, wR, fm, 128, frame);
+        const bool formulaWasSolo = formula.replaces();
+        formula.process (fL, fR, fdL, fdR);
+        if (! formulaWasSolo && formula.replaces()) voice.panic();
+        const bool elementsWasSolo = elements.replaces();
+        elements.process (eL, eR, edL, edR, frame);
+        if (! elementsWasSolo && elements.replaces()) { voice.panic(); table.panic (now); formula.panic(); }
+        const float* const in[4][2] { { mL, mR }, { wL, wR }, { fL, fR }, { eL, eR } };
+        const float* const din[4][2] { { nullptr, nullptr }, { nullptr, nullptr }, { fdL, fdR }, { edL, edR } };
+        const bool mosaicOn = ! (table.replaces() || formula.replaces() || elements.replaces());
+        orbMix.process (in, din, L, R, dL, dR, 128, now, mosaicOn);
+    }
     fx.masterAddL = dL; fx.masterAddR = dR;
     fx.process (L, R, 128, now);
     const size_t mask = ringL.size() - 1;
