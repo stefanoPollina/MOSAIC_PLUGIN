@@ -290,6 +290,8 @@
         try { if (window.MosaicWT) window.MosaicWT.hooks.state(this, s); } catch (e) { /* the TABLE editor only */ }
         // Resonant Elements decides what is in effect (presets switch it on / off, SPACE, an instrument's starting settings)
         try { if (window.MosaicElements) window.MosaicElements.applyState(this, s); } catch (e) { console.error(e); }
+        // ORB reads every state too (this class's setState replaces the page Engine's, which ORB's hooks wrap): the pad, the path, ORB ON
+        try { if (window.MosaicORB) window.MosaicORB.applyState(this, s); } catch (e) { console.error(e); }
         if (!this.ready) return;
         this.watchOctave();
         const L = s.layers || {};
@@ -312,7 +314,7 @@
         this.octWatch.observe(lab, { childList: true, characterData: true, subtree: true });
       }
       // TABLE voices are played by the plugin from these same messages
-      noteOn(id, note, vel = 100, opts = {}) { if (!this.node) return; send({ type: 'on', id, note, vel, layer: opts.layer || 'A', glide: opts.glide || 0, legato: !!opts.legato, time: opts.time || now() }); }
+      noteOn(id, note, vel = 100, opts = {}) { if (!this.node) return; try { if (window.MosaicORB) window.MosaicORB.noteOn(this); } catch (e) { /* the pad only */ } send({ type: 'on', id, note, vel, layer: opts.layer || 'A', glide: opts.glide || 0, legato: !!opts.legato, time: opts.time || now() }); }
       noteOff(id, time) { if (this.node) send({ type: 'off', id, time: time || now() }); }
       bend(value) { if (this.node) send({ type: 'bend', value, time: now() }); }
       mod(value) { if (this.node) send({ type: 'mod', value, time: now() }); }
