@@ -12,7 +12,7 @@ o += 'struct Breath { int kind; double keyReg; int reg0, reg1; double up[8]; dou
 o += 'struct Instrument {\n  std::string id; int core; int mallet; double scrapeGain; double transpose, gain, width, sizeSemis, sizeDecay, t1, slope0, slope1, stretch, contact0, contact1, strikeNoise;\n';
 o += '  bool hasDouble; double double0, double1; std::vector<Group> groups; Excite rub, breathe;\n';
 o += '  bool hasBloom; int bloomFrom; double bloomTa, bloomTd, bloomAmt;\n  bool hasGlide; double glideAmt, glideTau; int glideModes;\n  bool hasSlap; double slapLevel, slapHp, slapDecay, slapLp;\n';
-o += '  bool hasParticle; double pRate, pGrain, pBody, pHiss, pHissHp, pHissLp, pHissOpen, pRumble, pCluster, pStrikeTa, pStrikeTd, pFlutter; bool pAll;\n  std::string defExcite; double defForce, defSize, defMaterial, defDecay;\n  bool hasBreath = false; Breath ba {};\n};\n\n';
+o += '  bool hasParticle; double pRate, pGrain, pBody, pHiss, pHissHp, pHissLp, pHissOpen, pRumble, pCluster, pStrikeTa, pStrikeTd, pFlutter; bool pAll;\n  std::string defExcite; double defForce, defSize, defMaterial, defDecay;\n  bool hasBreath = false; Breath ba {};\n  int drones = 0;   // DRONE FLUTES (trial 61): drone pipes beside the melody pipe (their own instruments: id + "~d0", "~d1")\n};\n\n';
 o += 'inline const std::vector<Instrument>& instruments()\n{\n    static const std::vector<Instrument> t = {\n';
 const ex = (X) => X ? `{ ${['attack', 'release', 'rot', 'rotDepth', 'lp', 'tilt', 'gain', 'period', 'depth', 'air'].map((k) => n(X[k])).join(', ')} }` : '{ NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN, NAN }';
 for (const [id, I] of Object.entries(INSTRUMENTS)) {
@@ -26,7 +26,7 @@ for (const [id, I] of Object.entries(INSTRUMENTS)) {
   o += `        ${!!P}, ${P ? [P.rate, P.grain, P.body, P.hiss, P.hissHp, P.hissLp, P.hissOpen, P.rumble, P.cluster, P.strike.ta, P.strike.td, P.flutter].map(n).join(', ') : Array(12).fill('0.0').join(', ')}, ${!!(P && P.all)},\n`;
   const B = I.ba; let bs = '';
   if (B) { const up = Array.from({ length: 8 }, (_, i) => n(B.up[i] === undefined ? 0 : B.up[i])); const bell = Array.from({ length: 4 }, (_, i) => `{ ${(B.bell[i] || [0, 0, 0]).map(n).join(', ')} }`);
-    bs = `, true, { ${B.kind === 'lip' ? 1 : 0}, ${n(B.keyReg)}, ${B.regs[0]}, ${B.regs[1]}, { ${up.join(', ')} }, ${[B.lp, B.g, B.K || 0, B.ke || 0, B.noise, B.air, B.airLp, B.chiff, B.out, B.tonic || 0, B.meri || 0, B.pull, B.lipR || 0, B.Q || 0, B.k || 0, B.Z || 0, B.h0 || 0, B.pmax || 0].map(n).join(', ')}, ${B.mouth ? 1 : 0}, ${B.bell.length}, { ${bell.join(', ')} } }`; }
+    bs = `, true, { ${B.kind === 'lip' ? 1 : 0}, ${n(B.keyReg)}, ${B.regs[0]}, ${B.regs[1]}, { ${up.join(', ')} }, ${[B.lp, B.g, B.K || 0, B.ke || 0, B.noise, B.air, B.airLp, B.chiff, B.out, B.tonic || 0, B.meri || 0, B.pull, B.lipR || 0, B.Q || 0, B.k || 0, B.Z || 0, B.h0 || 0, B.pmax || 0].map(n).join(', ')}, ${B.mouth ? 1 : 0}, ${B.bell.length}, { ${bell.join(', ')} } }${I.drones ? ', ' + I.drones : ''}`; }
   o += `        "${D.excite}", ${[D.force, D.size, D.material, D.decay].map(n).join(', ')}${bs} },\n`;
 }
 o += '    };\n    return t;\n}\n} // namespace mosaic::elements\n';

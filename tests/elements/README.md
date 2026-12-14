@@ -44,3 +44,31 @@ instrument at 44.1 kHz; CPU about 0.4 % of one core per breath voice. `plugin_pa
 page wrote into elementsLab (mPos mDur mCode mVel mGl mVox mBend mCycle, human); the C++ has no parser. `phrase_cases.js`
 reads 14 phrases with the page's parser for `make_cases_breath.py` (on all five instruments, with syncs, tempo changes and
 HUMANIZE 0 / 0.4 / 1): 106/106 breath cases bit-identical.
+
+## Drums & voicing (trial 61)
+`ElementsVoicing.cpp` is the page's DV blocks line for line. It covers:
+- **BRIGHT** (trial 60's voicing)
+- **CONDITIONS:** heat, damp, hide, fur, back
+- **The re-voiced skin:** Bessel strike weights, the open back, the cross-brace / lacing / rattles, the mallet resting on a ringing skin, the stroke from velocity, the uneven hide's pairs, pressure re-tuning
+- **ENHANCE:** LOW 808 / kick / sub / bass, skin, presence, warmth, tail
+- **The drone flutes:** a melody pipe plus 1 or 2 drone pipes, each its own instrument (`<flute>~d0`, `~d1` in `ElementsTables.h`)
+
+The small edits in `ElementsCore.cpp` follow the page's inline DV blocks. `tools/elements_tables.js` now writes each instrument's drone count.
+
+    python3 make_cases_61.py > cases_61.json   # 72 cases: every condition, hide, back, stroke, ENHANCE on struck instruments, both drone flutes, 20 random sets
+    g++ -std=c++17 -O2 -ffp-contract=off -I Source tests/elements/render_elements.cpp Source/elements/{ElementsCore,ElementsBreath,ElementsVoicing}.cpp -o render_elements
+
+Results:
+- **Trial 61's cases:** 71 of 72 bit-identical, worst −151 dB (a BODY filter's std::cos against V8's).
+- **The 229 struck cases:** 155 bit-identical, worst −144 dB, as before.
+- **The 106 breath and phrase cases:** all bit-identical.
+- **Against the previous plugin build:**
+  - every instrument but the frame drum renders byte for byte as before (203 / 229, and 106 / 106);
+  - the frame drum with `bright` renders byte for byte as before (26 / 26).
+
+`host_test.cpp` adds three checks:
+- CONDITIONS and ENHANCE reach the engine from the patch.
+- One key on the triple drone flute plays three pipes, and letting go ends all three.
+- CPU for the re-voiced drum with rattles, sub and ENHANCE, 6 voices rolling: about 1.5 % of one core.
+
+The host's MIDI pressure now goes through `setPressureExpr`, as the page's expr message does, so a re-voiced skin re-tunes under pressure.

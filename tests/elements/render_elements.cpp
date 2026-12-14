@@ -45,6 +45,13 @@ int main (int argc, char** argv)
                 P.mN = n;
             }
             if (p["reso"].type == json::Value::Number) P.reso = p["reso"].num;
+            // trial 61
+            if (p["bright"].type == json::Value::Number) P.bright = p["bright"].num != 0; else if (p["bright"].type == json::Value::Bool) P.bright = p["bright"].b;
+            if (p["fur"].type == json::Value::Number) P.fur = p["fur"].num != 0; else if (p["fur"].type == json::Value::Bool) P.fur = p["fur"].b;
+            d ("heat", P.heat); d ("wet", P.wet); d ("hide", P.hide); d ("lowAmt", P.lowAmt); d ("skin", P.skin); d ("presence", P.presence); d ("warmth", P.warmth); d ("tail", P.tail); d ("droneLvl", P.droneLvl);
+            { const std::string b = p["back"].str; if (! b.empty()) P.back = b == "brace" ? 1 : b == "lacing" ? 2 : b == "rattle" ? 3 : 0; }
+            { const std::string lo = p["low"].str; if (! lo.empty()) P.low = lo == "808" ? 1 : lo == "kick" ? 2 : lo == "sub" ? 3 : lo == "bass" ? 4 : 0; }
+            for (auto [k, dd] : { std::pair<const char*, int*> { "drone1", &P.drone1 }, { "drone2", &P.drone2 } }) { const std::string x = p[k].str; if (! x.empty()) *dd = x == "off" ? 0 : x == "tonic" ? 1 : x == "oct" ? 2 : 3; }
             for (auto [k, d] : { std::pair<const char*, double*> { "holdT", &P.holdT }, { "repeatT", &P.repeatT }, { "pressDepth", &P.pressDepth }, { "bendDepth", &P.bendDepth }, { "air", &P.air }, { "overblow", &P.overblow }, { "vibrato", &P.vibrato }, { "vowel", &P.vowel }, { "growl", &P.growl } })
                 if (p[k].type == json::Value::Number) *d = p[k].num;
             return P;
@@ -66,7 +73,7 @@ int main (int argc, char** argv)
                 if (k > pos) { core.render (L.data() + f0, R.data() + f0, pos, k - pos); pos = k; }
                 if (ev[q].type == 0) core.noteOn (ev[q].id, ev[q].note, ev[q].vel); else if (ev[q].type == 2) { P = apply (P, ev[q].p); core.setParams (P); }
                 else if (ev[q].type == 4) core.mouthSync (ev[q].vel);
-                else if (ev[q].type == 3) { if (ev[q].p["press"].type == json::Value::Number) core.setPressure (ev[q].p["press"].num); if (ev[q].p["bend"].type == json::Value::Number) core.setBend (ev[q].p["bend"].num); }
+                else if (ev[q].type == 3) { if (ev[q].p["press"].type == json::Value::Number) core.setPressureExpr (ev[q].p["press"].num); if (ev[q].p["bend"].type == json::Value::Number) core.setBend (ev[q].p["bend"].num); }
                 else core.noteOff (ev[q].id); ++q; }
             if (pos < n) { if (core.activeVoices() > 0) core.render (L.data() + f0, R.data() + f0, pos, n - pos); else core.idle (n - pos); }
         }

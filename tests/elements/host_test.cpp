@@ -9,7 +9,7 @@ using namespace mosaic;
 static int fails = 0;
 static void check (bool ok, const char* what) { std::printf ("%s  %s\n", ok ? "PASS" : "FAIL", what); if (! ok) ++fails; }
 struct Run { double bus = 0, dry = 0; };
-// the page's elementsLab, with some keys changed (",\"key\":value" pairs replace the defaults: no duplicate keys)
+// the page's elementsLab, with some keys changed (",\"key\":value" pairs replace the defaults, or are added: no duplicate keys)
 static std::string lab (const char* extra)
 {
     std::vector<std::pair<std::string, std::string>> kv = { { "on", "true" }, { "follow", "\"AB\"" }, { "mode", "\"solo\"" }, { "bus", "true" }, { "voices", "6" }, { "level", "0.8" },
@@ -21,7 +21,8 @@ static std::string lab (const char* extra)
     {
         const size_t k2 = e.find ("\"", i + 1), colon = e.find (':', k2), end = e.find (",\"", colon);
         const std::string key = e.substr (i + 1, k2 - i - 1), val = e.substr (colon + 1, end == std::string::npos ? std::string::npos : end - colon - 1);
-        for (auto& p : kv) if (p.first == key) p.second = val;
+        bool found = false; for (auto& p : kv) if (p.first == key) { p.second = val; found = true; }
+        if (! found) kv.push_back ({ key, val });   // a key the defaults don't list (trial 61's): added
         if (end == std::string::npos) break; i = end + 1;
     }
     std::string s = "{"; for (auto& p : kv) s += (s.size() > 1 ? "," : "") + ("\"" + p.first + "\":" + p.second); return s + "}";
@@ -141,6 +142,29 @@ int main()
         check (free1 != seqA && seqA != seqB, "PHRASE: the SEQ's clock moves the phrase (a later anchor shifts it)");
         const char* off = ",\"inst\":\"didgeridoo\",\"excite\":\"blow\",\"mouth\":false";
         check (run (off, -1) == run (off, 0.31), "PHRASE off: the SEQ's clock changes nothing");
+    }
+    {   // DRUMS & VOICING (trial 61) through the host: the patch's CONDITIONS / ENHANCE / drone keys reach the engine
+        auto peak = [&] (const char* extra, int note, double secs, double hold) {
+            ElementsHost x; x.prepare (48000); x.setPatch (lab (extra)); long long fx = 0; play (x, 48000, 0.01, fx); x.noteOn (5, note, 110, 0, fx / 48000.0);
+            double pk = 0; for (int q = 0; q < (int) (48000 * secs / 128); ++q) { float a[128] {}, b[128] {}, c[128] {}, d2[128] {}; if (q == (int) (48000 * hold / 128)) x.noteOff (5, fx / 48000.0);
+                x.process (a, b, c, d2, fx); fx += 128; for (int i = 0; i < 128; ++i) pk = std::max (pk, (double) std::abs (a[i])); }
+            return std::make_pair (pk, x.activeVoices()); };
+        const auto plain = peak (",\"inst\":\"framedrum\",\"hold\":\"none\"", 40, 1, 0.1), soaked = peak (",\"inst\":\"framedrum\",\"hold\":\"none\",\"wet\":1", 40, 1, 0.1);
+        const auto boom = peak (",\"inst\":\"framedrum\",\"hold\":\"none\",\"low\":\"808\",\"lowAmt\":0.9", 40, 1, 0.1);
+        std::printf ("info  frame drum peak: as voiced %.3f, soaked %.3f, + 808 %.3f\n", plain.first, soaked.first, boom.first);
+        check (soaked.first < plain.first * 0.9 && boom.first > plain.first * 1.1, "CONDITIONS and ENHANCE from the patch reach the engine (DAMP soaked is quieter, LOW 808 is bigger)");
+        ElementsHost x; x.prepare (48000); x.setPatch (lab (",\"inst\":\"tripleflute\",\"excite\":\"blow\",\"drone1\":\"oct\",\"drone2\":\"fifth\"")); long long fx = 0; play (x, 48000, 0.01, fx);
+        x.noteOn (5, 69, 100, 0, fx / 48000.0); play (x, 48000, 0.5, fx); const int sounding = x.activeVoices();
+        x.noteOff (5, fx / 48000.0); play (x, 48000, 2, fx);
+        check (sounding == 3 && x.activeVoices() == 0, "TRIPLE DRONE FLUTE: one key plays the melody pipe and two drone pipes; letting go ends all three");
+        {   // CPU: the re-voiced drum with everything on, six voices rolling
+            ElementsHost y; y.prepare (48000); y.setPatch (lab (",\"inst\":\"framedrum\",\"excite\":\"roll\",\"back\":\"rattle\",\"low\":\"sub\",\"skin\":0.7,\"presence\":0.6,\"warmth\":0.5")); long long fy = 0; play (y, 48000, 0.01, fy);
+            for (int k = 0; k < 6; ++k) y.noteOn ((uint32_t) (10 + k), 36 + 2 * k, 100, 0, fy / 48000.0);
+            const auto t0 = std::chrono::steady_clock::now(); play (y, 48000, 10, fy);
+            const double secs = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+            std::printf ("info  CPU re-voiced frame drum, rattles + sub + ENHANCE, %d voices rolling: %.2f %% of one core\n", y.activeVoices(), secs / 10 * 100);
+            check (secs / 10 < 0.06, "the re-voiced drum with everything on stays light (under 6 % of one core)");
+        }
     }
     std::printf ("%s\n", fails ? "SOME CHECKS FAILED" : "all checks pass"); return fails ? 1 : 0;
 }

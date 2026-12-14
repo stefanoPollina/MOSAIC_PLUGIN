@@ -24,7 +24,13 @@ struct Params
     double air = 0.5, overblow = 0.5, vibrato = 0.2, vowel = 0.35, growl = 0; bool snap = false; int tonic = -1;
     // BREATH PHRASES (trial 59): up to 32 syllables at positions (beats) in a cycle; code = stroke + 10 x vowel + 90 x flags; bpm: the SEQ's tempo
     bool mouth = false; double human = 0.5, bpm = 120, mCycle = 4; int mN = 0;
-    std::array<double, 32> mPos {}, mDur {}, mVel {}, mGl {}, mVox {}, mBend {}; std::array<int, 32> mCode {};   // HOLD TIME, ROLL WINDOW, PRESSURE and BEND DEPTH   // TONE: a resonant low-pass after the voices (cutoff 0..1 = 40 Hz .. 20 kHz)
+    std::array<double, 32> mPos {}, mDur {}, mVel {}, mGl {}, mVox {}, mBend {}; std::array<int, 32> mCode {};
+    // DRUMS & VOICING (trial 61). bright: trial 60's voicing exactly. CONDITIONS (skin drums): heat, wet (DAMP), hide (0 deer .. 1 buffalo),
+    // fur, back (0 open, 1 brace, 2 lacing, 3 rattles). ENHANCE: low (0 off, 1 808, 2 kick, 3 sub, 4 bass) and lowAmt, skin, presence,
+    // warmth, tail. DRONE FLUTES: drone1 / drone2 (0 off, 1 tonic, 2 octave under, 3 fifth), droneLvl. All neutral by default.
+    bool bright = false; double heat = 0.5, wet = 0.5, hide = 0.4; bool fur = false; int back = 0;
+    int low = 0; double lowAmt = 0.5, skin = 0.5, presence = 0.5, warmth = 0, tail = 0.5;
+    int drone1 = 1, drone2 = 3; double droneLvl = 0.7;   // HOLD TIME, ROLL WINDOW, PRESSURE and BEND DEPTH   // TONE: a resonant low-pass after the voices (cutoff 0..1 = 40 Hz .. 20 kHz)
 };
 int holdAuto (int inst);   // the held gesture AUTO picks for an instrument (-1: none)
 int instrumentIndex (const std::string& id);   // -1 if unknown
@@ -43,6 +49,7 @@ public:
     void setPressure (double press);   // 0..1, mod wheel / aftertouch: x1 .. x2.5 on the ongoing gestures
     void setBend (double bend);        // -1..1: POSITION +-0.5
     void choke();                      // a hand on it: everything sounding fades out over about 40 ms
+    void setPressureExpr (double press);   // the page's expr message: as setPressure, and a re-voiced skin drum re-tunes (trial 61)
     int activeVoices() const;
     void idle (int n);                 // silence: nothing renders, but the clock and the mouth's beat go on
     void mouthSync (double beat);      // the SEQ's beat at this sample (the rhythmic mouth locks to it)
@@ -79,12 +86,41 @@ private:
         // the phrase: the syllable sounding, its stroke, time, length, loudness, flags, toot register, glide, voice interval, bend; the voice, flutter, hum, formants
         int pI = -1, pK = 0, pFl = 0, pTr = 0; double pCyc = -1e9, pT = 0, pDur = 0, pG = 1, pV = 0.85, pGl = 0.02, pVr = 0, pBT = 0, pB = 0, Bm = 1;
         double vox = 0, fph = 0, hum = 0, hph = 0, hw = 0, f1c = 500, f2c = 1000, f1T = 500, f2T = 1000;
+        // DRUMS & VOICING (trial 61, ElementsVoicing.cpp): the re-voiced slap, the stroke, the uneven hide's pairs, the open back and what is on
+        // the back of the drum, the mallet resting on a ringing skin, LOW under the note
+        bool bright = false; double slp2 = 0, slq2 = 0, slq3 = 0, vpo = 0; std::array<unsigned char, MAXM> dp {}; int np2 = 0;
+        bool mb = false; int bk = 0, chk = 0; double chkG = 1, hpA = 0, h1l = 0, h2l = 0, h1r = 0, h2r = 0, bAmpRef = 0, ol = 0, orr = 0;
+        double cbA = 0, cbB = 0, cbC = 0, cbD = 0, bc1 = 0, bs1 = 0, bc2 = 0, bs2 = 0;
+        double le = 0, ln1 = 0, ln2 = 0, ln3 = 0, ln4 = 0, ln5 = 0, lA = 0, lR = 0, lH = 0, lL = 0;
+        std::array<double, 6> rtX {}; std::array<double, 3> rtc {}, rts {}; double rtE = 0, rtV = 0, rtD = 0, rtP = 0, rtl1 = 0, rtl2 = 0, rtLA = 0;
+        double lowA = 0, lowF = 0, lowSw = 0, lowS = 1, lowSD = 0, lowD = 0, lowPh = 0, lowR = 1; int lowAt = 0, lowAtN = 1, lowC = 0;
     };
     double sr; uint32_t rng; Params P; std::array<Voice, NV> voices; long long ageCount = 0, ver = 0; bool sustainOn = false;
     double w1c, w1s, w2c, w2s;
     long long t = 0; double pm = 1, press = 0, bendPos = 0;
     double fc = 1, f1L = 0, f2L = 0, f1R = 0, f2R = 0; bool fOn = false;
     std::array<uint64_t, 16> baIds {}; std::array<int, 16> baNotes {}, baInst {}; int baN = 0;   // the breath keys held, newest last
+    // DRUMS & VOICING (trial 61)
+    struct Cond { double pit = 1, ring = 1, slope = 0, un = 0, low = 1, hi = 0, atk = 1, glide = 1; };
+    Cond cv; double ckHeat = -1, ckWet = -1, ckHide = -1; int ckFur = -1, ckRv = -1;
+    std::array<double, 8> wTab {}; double wKey = -1;
+    std::array<std::array<double, 5>, 4> bqC {}; int bqN = 0; std::array<double, 16> bqS {}; bool bodyOn = false;
+    int bqLow = -1; double bqLowAmt = -1, bqSkin = -1, bqPres = -1, bqWarm = -1;
+    std::array<uint64_t, 16> dHeld {}; int dN = 0, dInst = -1;   // DRONE FLUTES: the melody keys held, and the flute the drones belong to
+    const Cond& cond();
+    double memW (int k, double pos);
+    double memT (int k, double pos);
+    int dronePipe (int inst, int k);
+    void noteOn0 (uint64_t id, int note, double vel);   // noteOn / noteOff before the drone flutes' wrapper
+    void noteOff0 (uint64_t id);
+    void memOn (Voice& v, const Instrument& I, int note, double v01, bool fresh, bool struck);
+    void memBack (Voice& v, double l, double r, double nz);
+    void lowOn (Voice& v, const Instrument& I, int note, double v01, bool struck);
+    double lowTick (Voice& v);
+    bool bodyActive() const;
+    void bodyFx (float* L, float* R, int off, int n);
+    void droneOn (uint64_t id, int note, double vel);
+    void droneOff (uint64_t id);
     double mBeat = 0, mInc = 0, mSyncT = -1e12; long long mG0 = 0;   // the rhythmic mouth's clock (beats), its step per sample, when the SEQ last synced it   // the sample clock; pressure's multiplier; bend's POSITION offset
     Voice* alloc();
     double noteHz (const Instrument& I, int note) const;

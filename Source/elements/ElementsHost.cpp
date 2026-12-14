@@ -41,6 +41,13 @@ Lab parseLab (const std::string& s)
     // BREATH & AIR (trial 57)
     L.p.air = num ("air", 0.5, 0, 1); L.p.overblow = num ("overblow", 0.5, 0, 1); L.p.vibrato = num ("vibrato", 0.2, 0, 1); L.p.vowel = num ("vowel", 0.35, 0, 1); L.p.growl = num ("growl", 0, 0, 1);
     L.p.snap = v["snap"].truthy(); L.p.tonic = (int) std::floor (num ("tonic", -1, -1, 11) + 0.5);
+    // DRUMS & VOICING (trial 61): BRIGHT, CONDITIONS, ENHANCE, the drone flutes
+    L.p.bright = v["bright"].truthy(); L.p.heat = num ("heat", 0.5, 0, 1); L.p.wet = num ("wet", 0.5, 0, 1); L.p.hide = num ("hide", 0.4, 0, 1); L.p.fur = v["fur"].truthy();
+    { const auto b = v["back"].strOr ("none"); L.p.back = b == "brace" ? 1 : b == "lacing" ? 2 : b == "rattle" ? 3 : 0; }
+    { const auto lo = v["low"].strOr ("off"); L.p.low = lo == "808" ? 1 : lo == "kick" ? 2 : lo == "sub" ? 3 : lo == "bass" ? 4 : 0; }
+    L.p.lowAmt = num ("lowAmt", 0.5, 0, 1); L.p.skin = num ("skin", 0.5, 0, 1); L.p.presence = num ("presence", 0.5, 0, 1); L.p.warmth = num ("warmth", 0, 0, 1); L.p.tail = num ("tail", 0.5, 0, 1);
+    { auto dr = [&] (const char* k, int def) { const auto d = v[k].strOr (""); return d == "off" ? 0 : d == "tonic" ? 1 : d == "oct" ? 2 : d == "fifth" ? 3 : def; };
+      L.p.drone1 = dr ("drone1", 1); L.p.drone2 = dr ("drone2", 3); L.p.droneLvl = num ("droneLvl", 0.7, 0, 1.5); }
     // BREATH PHRASES (trial 59): the phrase as the page read it (elementsLab carries the arrays)
     L.p.mouth = v["mouth"].truthy(); L.p.human = num ("human", 0.5, 0, 1); L.p.mCycle = num ("mCycle", 4, 0.25, 64);
     {
@@ -172,7 +179,7 @@ void ElementsHost::process (float* busL, float* busR, float* dryL, float* dryR, 
         if (e.type == 0) D.core->noteOn (e.id, e.note, e.vel); else if (e.type == 1) D.core->noteOff (e.id); else if (e.type == 2) D.core->sustain (e.on);
         else if (e.type == 5) D.core->setBend (e.vel);
         else if (e.type == 7) D.core->mouthSync (e.vel);
-        else { (e.type == 3 ? D.wheel : e.type == 6 ? D.breathCC : D.touch) = std::max (0.0, std::min (1.0, e.vel)); D.core->setPressure (std::max (std::max (D.wheel, D.touch), D.breathCC)); }
+        else { (e.type == 3 ? D.wheel : e.type == 6 ? D.breathCC : D.touch) = std::max (0.0, std::min (1.0, e.vel)); D.core->setPressureExpr (std::max (std::max (D.wheel, D.touch), D.breathCC)); }
         ++used;
     }
     D.q.erase (D.q.begin(), D.q.begin() + (long) used);
