@@ -45,13 +45,19 @@ Core::Core (double sampleRate, uint32_t seed) : sr (sampleRate), rng (seed ? see
     w2c = std::cos (TAU * 1.9 * 32 / sr); w2s = std::sin (TAU * 1.9 * 32 / sr);
     const size_t len = (size_t) std::ceil (sr / 12) + 8;   // BREATH & AIR: the longest bore (12 Hz), made once
     for (auto& v : voices) { v.bb.assign (len, 0.0); v.jb.assign (len, 0.0); }
+    dronePipe (0, 0); memW (0, 0.5); wKey = -1;   // trial 61: made here, not while playing
 }
 
 void Core::setParams (const Params& p)
 {
+    const double call0 = P.rCall;   // trial 63: the CALLBACK counter before
+    const bool cond61 = p.heat != P.heat || p.wet != P.wet || p.hide != P.hide || p.fur != P.fur || p.tail != P.tail;
     const bool live = p.force != P.force || p.rate != P.rate || p.octave != P.octave || p.size != P.size || p.material != P.material
         || p.decay != P.decay || p.position != P.position || p.damp != P.damp || p.beat != P.beat || p.bendDepth != P.bendDepth;
     P = p; if (live) ++ver;
+    P.heat = clampd (P.heat, 0, 1); P.wet = clampd (P.wet, 0, 1); P.hide = clampd (P.hide, 0, 1); P.lowAmt = clampd (P.lowAmt, 0, 1); P.skin = clampd (P.skin, 0, 1);
+    P.presence = clampd (P.presence, 0, 1); P.warmth = clampd (P.warmth, 0, 1); P.tail = clampd (P.tail, 0, 1); P.droneLvl = clampd (P.droneLvl, 0, 1.5);
+    if (cond61) ++ver;
     pm = 1 + 1.5 * press * P.pressDepth;
     // a breath gesture on a struck instrument plays its nearest struck gesture
     // the phrase: clamped as the page's setParams does; the SEQ's tempo as beats per sample
@@ -60,9 +66,10 @@ void Core::setParams (const Params& p)
     for (int i = 0; i < P.mN; ++i) { const size_t k = (size_t) i; P.mPos[k] = clampd (P.mPos[k], 0, 64); P.mDur[k] = clampd (P.mDur[k], 0.01, 64); if (P.mCode[k] < 0 || P.mCode[k] >= 11520) P.mCode[k] = 0;
         P.mVel[k] = clampd (P.mVel[k], 0, 1.5); P.mGl[k] = clampd (P.mGl[k], 0.001, 2); P.mVox[k] = clampd (P.mVox[k], -99, 24); P.mBend[k] = clampd (P.mBend[k], -12, 12); }
     if (! instruments()[(size_t) P.inst].hasBreath && P.excite >= Blow) P.excite = P.excite == Swell ? Rub : P.excite == Sigh ? Breathe : P.excite == Pulse || P.excite == Cascade ? Roll : Strike;
+    setParamsRy (p, call0);   // trials 63, 64, 69 (ElementsRhythm.cpp)
 }
 
-int Core::activeVoices() const { int n = 0; for (const auto& v : voices) if (v.active) ++n; return n; }
+int Core::activeB() const { int n = 0; for (const auto& v : voices) if (v.active) ++n; return n; }
 
 Core::Voice* Core::alloc()
 {
@@ -91,18 +98,23 @@ void Core::tune (Voice& v)
     const double split = P.beat <= 0.5 ? P.beat * 2 : 1 + (P.beat - 0.5) * 6;
     const double damp = v.held || v.sustained ? 1.0 : 1 - 0.97 * P.damp;
     const int ex = v.excite; const Excite* X = ex == Rub || ex == Scrape ? &I.rub : ex == Breathe ? &I.breathe : nullptr;
-    const double pos = clampd (P.position + 0.5 * P.bendDepth * bendPos, 0, 1); const bool membrane = I.core == 1;
+    const double pos = clampd (P.position + v.vpo + 0.5 * P.bendDepth * bendPos, 0, 1); const bool membrane = I.core == 1;
+    const Cond* CN = membrane ? &cond() : nullptr; const bool RV = membrane && ! P.bright;   // trial 61
     for (int n = 0; n < v.n; ++n)
     {
         const auto& g = I.groups[(size_t) v.grp[n]]; const int k = v.mk[n]; const auto& m = g.modes[(size_t) k]; const int d = v.md[n];
         const double f0 = g.noteBase ? fNote * g.mul : g.baseHz * std::pow (tuneR, g.follow);
         const double ratio = m.ratio > 1 ? std::pow (m.ratio, stretch) : m.ratio;
-        const double f = f0 * ratio + (d ? m.split * split * (0.5 + 0.5 * P.material) : 0.0);
-        const double T = clampd ((has (g.t1) && g.t1 != 0 ? g.t1 : I.t1) * tMul * m.tscale * std::pow (ratio, -slope) * (d ? 0.9 : 1.0) * damp, 0.004, 120);
+        const bool nb = g.noteBase;
+        const double f = f0 * (CN && nb ? CN->pit * (RV ? 1 + 0.06 * press * P.pressDepth : 1.0) : 1.0) * ratio + (d ? m.split * split * (0.5 + 0.5 * P.material) : 0.0)
+            + (d && CN && CN->un != 0 && ! (m.split > 0) ? f0 * CN->pit * ratio * CN->un * split : 0.0);
+        const double T = clampd ((has (g.t1) && g.t1 != 0 ? g.t1 : I.t1) * tMul * (CN && nb ? CN->ring : 1.0) * (RV && nb ? memT (k, pos) / (1 + 1.5 * press * P.pressDepth) : 1.0)
+            * (nb && k < 2 && P.tail != 0.5 ? std::pow (2.0, (P.tail - 0.5) * 3) : 1.0) * m.tscale * std::pow (ratio, -slope - (CN && nb ? CN->slope : 0.0)) * (d ? 0.9 : 1.0) * damp, 0.004, 120);
         const double R = f >= 0.45 * sr || f <= 10 ? 0.0 : std::exp (-6.907755278982137 / (T * sr)), w = TAU * f / sr;
         v.R[n] = R; v.w[n] = w; v.c[n] = R * std::cos (w); v.s[n] = R * std::sin (w);
-        const double posW = (membrane ? (m.axi != 0 ? 1 + (0.5 - pos) * 1.4 : 1 + (pos - 0.5) * 1.2) : 1.0) * std::pow ((double) (k + 1), (pos - 0.5) * 1.2);
-        const double a = R == 0 ? 0.0 : m.amp * (m.split > 0 ? (d ? 0.45 : 0.55) : 1.0) * (has (g.exc) ? g.exc : 1.0) * posW;
+        const double posW = RV && nb ? memW (k, pos) : (membrane ? (m.axi != 0 ? 1 + (0.5 - pos) * 1.4 : 1 + (pos - 0.5) * 1.2) : 1.0) * std::pow ((double) (k + 1), (pos - 0.5) * 1.2);
+        const double a = R == 0 ? 0.0 : m.amp * (m.split > 0 ? (d ? 0.45 : 0.55) : 1.0) * (has (g.exc) ? g.exc : 1.0) * posW
+            * (CN && nb ? (k == 0 ? CN->low : 1 + CN->hi * k / 7) : 1.0) * (v.dp[(size_t) n] && ! (m.split > 0) ? (d ? 0.45 : 0.55) : 1.0);
         v.gi[n] = a;
         const double tilt = X && has (X->tilt) && X->tilt != 0 ? std::pow (1.0 / (double) (k + 1), X->tilt) : 1.0;
         v.gn[n] = a * std::sqrt (1 - R * R) * tilt * 40 * (has (g.noise) ? g.noise : 1.0);
@@ -116,7 +128,11 @@ void Core::tune (Voice& v)
     v.wMoved = true;
 }
 
-void Core::noteOn (uint64_t id, int note, double vel)
+void Core::noteOnB (uint64_t id, int note, double vel)
+{
+    if (instruments()[(size_t) P.inst].drones > 0) droneOn (id, note, vel); else noteOn0 (id, note, vel);
+}
+void Core::noteOn0 (uint64_t id, int note, double vel)
 {
     if (instruments()[(size_t) P.inst].hasBreath) { baOn (id, note, vel); return; }
     const auto& I = instruments()[(size_t) P.inst];
@@ -133,6 +149,7 @@ void Core::noteOn (uint64_t id, int note, double vel)
     const double hard = clampd (force * (0.55 + 0.45 * v01) + (P.material - 0.5) * 0.3 + mal[2], 0, 1);
     const double amp = I.gain * (0.15 + 0.85 * force) * std::pow (0.2 + 0.8 * v01, 1.3);
     v.force0 = force;
+    v.vpo = I.core == 1 && ! P.bright ? (v01 - 0.65) * 0.6 + ((double) (v.vrng >> 8) / 16777216 - 0.5) * 0.08 : 0.0;   // trial 61: the stroke
     const int ex = P.excite; const Excite* X = ex == Rub || ex == Scrape ? &I.rub : ex == Breathe ? &I.breathe : nullptr;
     const bool struck = ex == Strike || ex == Flam || ex == Roll;
     const bool isPart = I.core == 2;
@@ -145,11 +162,11 @@ void Core::noteOn (uint64_t id, int note, double vel)
             const auto& g = I.groups[gi];
             for (size_t k = 0; k < g.modes.size(); ++k)
             {
-                const int pairs = g.modes[k].split > 0 ? 2 : 1;
+                const int pairs = g.modes[k].split > 0 || (I.core == 1 && ! P.bright && g.noteBase && g.modes[k].axi == 0) ? 2 : 1;
                 for (int d = 0; d < pairs; ++d)
                 {
                     if (n >= MAXM) break;
-                    v.grp[n] = (int) gi; v.mk[n] = (int) k; v.md[n] = d; v.re[n] = 0; v.im[n] = 0;
+                    v.grp[n] = (int) gi; v.mk[n] = (int) k; v.md[n] = d; v.re[n] = 0; v.im[n] = 0; v.dp[(size_t) n] = (unsigned char) (pairs - 1);
                     const double pp = clampd (g.pan + I.width * (std::fmod (n * 0.6180339887498949, 1.0) * 2 - 1) * (g.pan != 0 ? 0.3 : 1.0), -1, 1);
                     v.pl[n] = std::sqrt (0.5 * (1 - pp)); v.pr[n] = std::sqrt (0.5 * (1 + pp));
                     ++n;
@@ -158,6 +175,7 @@ void Core::noteOn (uint64_t id, int note, double vel)
             v.gimp[gi] = 0; v.glp[gi] = 0;
         }
         v.n = n; v.ng = std::min ((int) I.groups.size(), MAXG);
+        v.np2 = 0; for (int j = 0; j < n; ++j) if (v.grp[(size_t) j] == 0 && v.md[(size_t) j] == 1) ++v.np2;
         v.nlp = 0; v.nenv = 0; v.phc = 1; v.phs = 0; v.lfc = 1; v.lfs = 0; v.hlp1 = 0; v.hlp2 = 0; v.slp = 0;
         v.wc1 = 1; v.ws1 = 0; v.wc2 = 1; v.ws2 = 0; v.slosh = 0; v.wCount = 0; v.scc = 1; v.scs = 0; v.gl = 0; v.glN = 0;
     }
@@ -166,7 +184,7 @@ void Core::noteOn (uint64_t id, int note, double vel)
     v.amp = amp; v.active = true; v.fade = 0; v.gainNow = 1;
     const auto& g0 = I.groups[0];
     const double f1 = g0.noteBase ? noteHz (I, note) * g0.mul : g0.baseHz;
-    const double contact = std::min ((I.contact0 + (I.contact1 - I.contact0) * hard) * mal[0], (0.33 / f1) * (1 - 0.85 * hard));
+    const double contact = std::min ((I.contact0 + (I.contact1 - I.contact0) * hard) * mal[0] * (I.core == 1 ? cond().atk : 1.0), (0.33 / f1 / (I.core == 1 ? cond().pit : 1.0)) * (1 - 0.85 * hard));
     v.pulseN = (int) std::max (2.0, jsRound (contact * sr)); v.pulseI = 0; v.pulseAmp = amp * (struck && ! isPart ? 1.0 : 0.0);
     v.pc = std::cos (TAU / v.pulseN); v.ps = std::sin (TAU / v.pulseN); v.pxr = 1; v.pxi = 0;
     v.strikeNoise = I.strikeNoise + mal[1];
@@ -183,12 +201,15 @@ void Core::noteOn (uint64_t id, int note, double vel)
         v.bAmp = amp * I.bloomAmt * force * force / (std::exp (-tp / td) - std::exp (-tp / ta));
     }
     else { v.b1 = 0; v.b2 = 0; v.bd1 = 0; v.bd2 = 0; v.bAmp = 0; }
-    v.glAmt = I.hasGlide && struck ? I.glideAmt * force * (0.4 + 0.6 * v01) : 0;
-    if (v.glAmt > 0) { v.gl = v.glAmt; v.glN = std::min (I.glideModes, v.n); }
+    v.glAmt = I.hasGlide && struck ? I.glideAmt * force * (0.4 + 0.6 * v01) * (I.core == 1 ? cond().glide * (1 + 1.5 * v.vpo) : 1.0) : 0;
+    if (v.glAmt > 0) { v.gl = v.glAmt; v.glN = std::min (I.glideModes + (I.core == 1 && ! P.bright ? v.np2 : 0), v.n); }
     v.glDec = I.hasGlide ? std::exp (-32 / (I.glideTau * sr)) : 0;
-    v.slap0 = I.hasSlap && struck ? I.slapLevel * amp * (0.3 + 0.7 * hard) * 4 * (1 + mal[1] * 3) : 0;
+    v.slap0 = I.hasSlap && struck ? I.slapLevel * amp * (0.3 + 0.7 * hard) * 4 * (1 + mal[1] * 3) * (I.core == 1 && P.fur ? 0.4 : 1.0) : 0;
     v.slap = v.slap0; v.slapDec = I.hasSlap ? std::exp (-1 / (I.slapDecay * sr)) : 0; v.slapA = I.hasSlap ? 1 - std::exp (-TAU * I.slapHp / sr) : 0;
     v.slapB = I.hasSlap && I.slapLp > 0 ? 1 - std::exp (-TAU * I.slapLp / sr) : 0; if (fresh) v.slq = 0;
+    v.bright = P.bright; if (fresh) { v.slp2 = 0; v.slq2 = 0; v.slq3 = 0; }   // trial 61
+    if (I.core == 1 && ! P.bright) memOn (v, I, note, v01, fresh, struck); else v.mb = false;
+    lowOn (v, I, note, v01, struck);
     if (struck) v.slosh = 1;
     v.sloshDec = std::exp (-32 / (0.5 * sr));
     if (isPart)
@@ -258,7 +279,8 @@ void Core::beginGesture (Voice& v, int g)
 }
 
 void Core::release (Voice& v) { v.held = false; v.sustained = false; v.nTarget = 0; v.roll = false; v.holdLeft = 0; if (P.damp > 0) tune (v); }
-void Core::noteOff (uint64_t id)
+void Core::noteOffB (uint64_t id) { droneOff (id); }
+void Core::noteOff0 (uint64_t id)
 {
     if (baOff (id)) return;
     for (auto& v : voices) if (v.active && v.id == id && v.held) { if (sustainOn) v.sustained = true; else release (v); }
@@ -268,12 +290,13 @@ void Core::sustain (bool on)
     sustainOn = on;
     if (! on) for (auto& v : voices) if (v.active && v.sustained) release (v);
 }
-void Core::panic() { baN = 0; for (auto& v : voices) v.active = false; }
+void Core::panicB() { dN = 0; baN = 0; for (auto& v : voices) v.active = false; }
 
-void Core::render (float* L, float* R, int off, int n)
+void Core::renderB (float* L, float* R, int off, int n)
 {
     for (int i = 0; i < n; ++i) { L[off + i] = 0; R[off + i] = 0; }
     for (auto& v : voices) if (v.active) { if (v.ver != ver) tune (v); renderVoice (v, L, R, off, n); }
+    if (bodyOn || bodyActive()) bodyFx (L, R, off, n);   // trial 61: ENHANCE (BASS, SKIN, PRESENCE, WARMTH)
     // TONE: CUTOFF and RESO (a TPT state-variable low-pass, glided over ~10 ms); wide open with no resonance it is skipped
     const double tgt = P.cutoff;
     if (tgt < 0.999 || P.reso > 0 || fOn)
@@ -404,6 +427,7 @@ void Core::renderVoice (Voice& v, float* L, float* R, int off, int n)
             }
         }
         for (int g = 0; g < G; ++g) { glp[(size_t) g] += (gimp[(size_t) g] - glp[(size_t) g]) * ga[(size_t) g]; gimp[(size_t) g] = 0; gx[(size_t) g] = glp[(size_t) g] + grain; }
+        if (v.chk > 0) { v.chk--; const double q = v.chkG; for (int k = 0; k < N; ++k) { re[(size_t) k] *= q; im[(size_t) k] *= q; } }   // trial 61
         double l = 0, r = 0;
         for (int k = 0; k < N; ++k)
         {
@@ -412,7 +436,12 @@ void Core::renderVoice (Voice& v, float* L, float* R, int off, int n)
             re[(size_t) k] = c[(size_t) k] * a - s[(size_t) k] * b + x; const double y = s[(size_t) k] * a + c[(size_t) k] * b; im[(size_t) k] = y;
             l += y * pl[(size_t) k]; r += y * pr[(size_t) k];
         }
-        if (v.slap > 1e-6) { v.slp += (nz - v.slp) * v.slapA; double sl = v.slap * (nz - v.slp); if (v.slapB > 0) { v.slq += (sl - v.slq) * v.slapB; sl = v.slq; } l += sl; r += sl; v.slap *= v.slapDec; }
+        if (v.slap > 1e-6 && v.bright) { v.slp += (nz - v.slp) * v.slapA; double sl = v.slap * (nz - v.slp); if (v.slapB > 0) { v.slq += (sl - v.slq) * v.slapB; sl = v.slq; } l += sl; r += sl; v.slap *= v.slapDec; }
+        else if (v.slap > 1e-6)   // trial 61: the slap re-voiced, two stages below its band and three above (no hi-hat fizz)
+        { v.slp += (nz - v.slp) * v.slapA; v.slp2 += ((nz - v.slp) - v.slp2) * v.slapA; double sl = v.slap * ((nz - v.slp) - v.slp2);
+          if (v.slapB > 0) { v.slq += (sl - v.slq) * v.slapB; v.slq2 += (v.slq - v.slq2) * v.slapB; v.slq3 += (v.slq2 - v.slq3) * v.slapB; sl = v.slq3 * 1.25; } l += sl; r += sl; v.slap *= v.slapDec; }
+        if (v.mb) { r32 = rngStep (r32); memBack (v, l, r, r32 / 2147483648.0 - 1); l = v.ol; r = v.orr; }
+        if (v.lowA > 1e-6) { const double y = lowTick (v); l += y; r += y; }
         l += air + hiss; r += air + hiss * 0.8;
         if (v.fade > 0) { v.gainNow -= v.gainNow * v.fade; l *= v.gainNow; r *= v.gainNow; }
         L[off + i] = (float) ((double) L[off + i] + l * 0.25); R[off + i] = (float) ((double) R[off + i] + r * 0.25);
@@ -420,7 +449,7 @@ void Core::renderVoice (Voice& v, float* L, float* R, int off, int n)
     v.vrng = r32;
     for (int k = 0; k < N; ++k) energy += (re[(size_t) k] < 0 ? -re[(size_t) k] : re[(size_t) k]) + (im[(size_t) k] < 0 ? -im[(size_t) k] : im[(size_t) k]);
     for (int g = 0; g < G; ++g) energy += glp[(size_t) g] < 0 ? -glp[(size_t) g] : glp[(size_t) g];
-    const bool exciting = v.pulseI < v.pulseN || v.held || v.nenv > 1e-4 || (v.bAmp > 0 && v.b1 > 1e-4) || (v.part && v.pMode == 0 && v.g1 > 1e-4) || busy;
+    const bool exciting = v.lowA > 1e-5 || v.pulseI < v.pulseN || v.held || v.nenv > 1e-4 || (v.bAmp > 0 && v.b1 > 1e-4) || (v.part && v.pMode == 0 && v.g1 > 1e-4) || busy;
     if ((! exciting && energy < 3e-5) || (v.fade > 0 && v.gainNow < 1e-3)) { v.active = false; v.fade = 0; }
 }
 } // namespace mosaic::elements

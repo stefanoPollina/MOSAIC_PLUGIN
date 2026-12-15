@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <algorithm>
 using namespace mosaic::orb;
 static int bad = 0;
 static void ok (bool c, const char* m, double a = 0, double b = 0, double c2 = 0, double d = 0) { std::printf ("%s %s  [%.4g %.4g %.4g %.4g]\n", c ? "PASS" : "FAIL", m, a, b, c2, d); if (! c) ++bad; }
@@ -50,6 +51,17 @@ int main()
       double x0 = 1, x1 = 0; for (int i = 0; i < 40; ++i) { r.M.gate (r.t); r.run (0.025); x0 = std::fmin (x0, r.M.point()[0]); x1 = std::fmax (x1, r.M.point()[0]); }
       Orbit O; Settings S = parse (js ("{\"on\":true,\"orbit\":true,\"shape\":0,\"size\":1,\"div\":6}")).s; const double* p = O.at (S, (r.t - 128 / 48000.0 - 0.25) * 2);
       ok (x1 - x0 > 0.9 && std::fabs (p[0] - r.M.point()[0]) < 1e-9, "SEQ playing: the circle follows its beat (one loop per beat at 1/4)", x0, x1, p[0], r.M.point()[0]); }
+    // trial 67: SKIN spiral4 (the wells): the point at NORTH's eye (0.5, 0.2) plays the top-left corner's engine alone; on the grid skin it is a blend
+    { Rig r; r.M.take (parse (js ("{\"on\":true,\"orbit\":false,\"x\":0.5,\"y\":0.2,\"focus\":0.5,\"skin\":\"spiral4\"}"))); r.run (0.5);
+      Rig g; g.M.take (parse (js ("{\"on\":true,\"orbit\":false,\"x\":0.5,\"y\":0.2,\"focus\":0.5}"))); g.run (0.5);
+      { double m4[2], ge[4]; const bool act[4] { true, true, true, true }; wellMap (0.5, 0.2, m4); gains (m4[0], m4[1], act, ge, 0.5);
+      ok (std::fabs (r.M.gain (0) - ge[0]) < 1e-3 && std::fabs (r.M.gain (1) - ge[1]) < 1e-3 && r.M.gain (0) > 0.95 && std::fabs (g.M.gain (0) - g.M.gain (1)) < 1e-6, "SKIN spiral4: the blend on the turned point (NORTH's eye: the top-left engine; the grid skin: an even blend there)", r.M.gain (0), r.M.gain (1), g.M.gain (0), g.M.gain (1)); } }
+    // trial 66 / 69: a SACRED shape and the QUADRUPLE SPIRAL move the point (and the shape index is read, not clamped to the old 22)
+    for (int sh : { 23, 25, 33, 34 })
+    { Rig r; r.M.take (parse (js ("{\"on\":true,\"orbit\":true,\"shape\":" + std::to_string (sh) + ",\"size\":1,\"div\":6,\"bloom\":0.7,\"breathe\":0.5}")));
+      double x0 = 1, x1 = 0; for (int i = 0; i < 40; ++i) { r.run (0.05); x0 = std::min (x0, r.M.point()[0]); x1 = std::max (x1, r.M.point()[0]); }
+      Orbit O; Settings S = parse (js ("{\"on\":true,\"orbit\":true,\"shape\":" + std::to_string (sh) + "}")).s;
+      ok (x1 - x0 > 0.3 && S.shape == sh, ("SACRED / QUAD shape " + std::to_string (sh) + " moves the point").c_str(), x0, x1); }
     std::printf (bad ? "%d FAILED\n" : "all passed\n", bad);
     return bad;
 }

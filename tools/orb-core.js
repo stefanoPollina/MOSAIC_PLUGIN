@@ -102,7 +102,15 @@
       s.phase = clamp(num(+s.phase, 0.25), 0, 1); s.link = s.link === 'A' || s.link === 'B' ? s.link : ''; q.osc = s; }
     q.draw = arr(q.draw, MAXP, 2); q.path = arr(q.path, MAXW, 3); q.wt = typeof q.wt === 'string' ? q.wt.slice(0, 40) : '';
     if (!Array.isArray(q.corners) || q.corners.length !== 4 || q.corners.some((c) => ENGINES.indexOf(c) < 0) || new Set(q.corners).size !== 4) q.corners = DEF.corners.slice();
-    if (['star', 'rings', 'off'].indexOf(q.view) < 0) q.view = 'star'; q.repeats = clamp(Math.round(num(+q.repeats, 4)), 1, 16);
+/*F{*//*Q4*/    q.skin = q.skin === 'spiral4' ? 'spiral4' : 'grid';
+/*}F*//*F{*//*SL*/    q.bloom = clamp(num(+q.bloom, 0.5), 0, 1); q.breathe = clamp(num(+q.breathe, 0), 0, 1); q.petals = q.petals >= 3 ? clamp(Math.round(num(+q.petals, 0)), 3, 8) : 0;
+/*}F*//*F{*//*S8*/    const kal = q.view === 'kaleido' || q.view === 'dust' ? q.view : '';
+/*}F*/    if (['star', 'rings', 'off'].indexOf(q.view) < 0) q.view = 'star';/*F{*//*S8*/
+    // trial 68: the STAR view as the SOLAR SPECTROSCOPE (WAVE, SPIN, DEPTH); the eye at ETHER
+    if (kal) q.view = kal; q.dSharp = clamp(num(+q.dSharp, 0.28), 0.2, 0.55); q.dSpread = clamp(num(+q.dSpread, 1.05), 0.4, 2.2); q.dNest = q.dNest !== false;   // DUST
+    q.kFolds = [4, 8, 12].indexOf(+q.kFolds) >= 0 ? +q.kFolds : 8; q.kDepth = clamp(num(+q.kDepth, 0.55), 0.2, 0.9); q.kTrails = q.kTrails !== false;   // KALEIDO
+    q.stWave = clamp(num(+q.stWave, 0.5), 0, 1); q.stSpin = clamp(num(+q.stSpin, 0), 0, 1); q.stDepth = clamp(num(+q.stDepth, 0.54), 0.3, 0.85); q.eye = q.eye !== false;
+/*}F*/ q.repeats = clamp(Math.round(num(+q.repeats, 4)), 1, 16);
     return q;
   }
 
@@ -202,7 +210,7 @@
     if (ATT.indexOf(k) >= 0) this.attAt(k, Math.floor(ph * ATT_N));
     else if (k === OSC) this.osc(o.osc, o.dir === 1 ? -ph : o.dir === 2 ? (ph / 2 - Math.floor(ph / 2) < 0.5 ? 2 * (ph / 2 - Math.floor(ph / 2)) : 2 - 2 * (ph / 2 - Math.floor(ph / 2))) : ph);
     else if (k === CHAOS) { this.ox = 0.75 * noise(ph * 4, 21) + 0.35 * noise(ph * 9.3 + 0.37, 23); this.oy = 0.75 * noise(ph * 4.6 + 0.5, 22) + 0.35 * noise(ph * 10.1 + 0.71, 24); this.oz = 0; }   // two wanderings each way: it never repeats, and it curves
-    else { let p = ph - Math.floor(ph); if (o.dir === 1) p = 1 - p; else if (o.dir === 2) { const q = ph / 2 - Math.floor(ph / 2); p = q < 0.5 ? 2 * q : 2 - 2 * q; } this.shape(k, p); }
+    else { let p = ph - Math.floor(ph); if (o.dir === 1) p = 1 - p; else if (o.dir === 2) { const q = ph / 2 - Math.floor(ph / 2); p = q < 0.5 ? 2 * q : 2 - 2 * q; } /*F{*//*SL*/if (k >= SACRED0) this.sacred(o, k, p, ph); else /*}F*/this.shape(k, p); }
   };
   Orbit.prototype.at = function (o, beat) {
     let px = o.x, py = o.y;
@@ -263,7 +271,192 @@
     return out;
   }
 
-  const ORB = { DEF, SHAPES, SHAPE_NAMES, GROUPS, ATT, DEEP, CHAOS, DRAWN, WAVE, OSC, OSC_WAVES, OSC_DEF, DIRS, DIVS, DIV_NAMES, STEPS, STEP_NAMES, ENGINES, ENGINE_NAMES, MAXP, MAXW,
-    sane, Orbit, gains, wavePath, linkOsc, noise, hash, sin, cos, exp, log, TABLES };
+/*F{*//*SL*/
+  /* trial 66: the SACRED shapes, each from its exact construction; the point runs only along the figure's own circles, arcs and lines
+     (from one part to the next along arcs that are part of the figure: no added strokes, no jumps). BLOOM 50 % is the figure as drawn;
+     BREATHE swings BLOOM once per loop; PETALS sets the count where a figure has one (0 = its own). Six spirals are off the menu (VOGEL,
+     DOYLE, HYPERBOLIC, HELIX, NIELSEN, DOPPLER: too alike); a patch that has one still shows and plays it.
+     SEED OF LIFE: the centre circle r and six of r centred on it at θ = i·60° (BLOOM: every circle's radius about its own centre).
+     FLOWER OF LIFE: the same rule two rings out (19 circles) and the circle round them. METATRON'S CUBE: 13 touching circles (centres at
+     2r and 4r, θ = i·60° − 90°) and the 78 lines between the centres, each line once (every centre has 12: an Euler circuit).
+     NESTED VESICA: concentric 1.5 2.5 3.5 4.5; pairs centred ±1.5 above and below with radius 1 2 3 (each touches a concentric circle
+     from inside). VESICA CHAIN: five circles through each other's centres. ROSETTE: the centre circle r held by circles of 2r centred r
+     away on the diagonals. PINWHEEL: R, R/2, R/4 circles; each arm half an R/2 out to the rim, half an R/4 back, half an R/4 home.
+     GOLDEN MANDALA: arms of golden quarter arcs (×φ each) out to the
+     circle round them. WHIRLPOOL: golden log spirals (r = φ^(−2θ/π)) in from the rim. TWISTED TORUS: ellipses with one long radius,
+     the short one easing in, each turned 1/28 of a half turn further (BLOOM: the hollow). RIBBON WAVE: 24 contour lines of a tapering
+     wave, all from one top point to one bottom point: down one, up the next (BLOOM: the width).
+     The CELESTIAL EYE is an emblem to look at, never a path: EMBLEMS.eye() gives its lines for the pad to draw. */
+  const SACRED_NAMES = ['SEED OF LIFE', 'FLOWER OF LIFE', "METATRON'S CUBE", 'NESTED VESICA', 'VESICA CHAIN', 'ROSETTE', 'PINWHEEL', 'GOLDEN MANDALA', 'WHIRLPOOL', 'TWISTED TORUS', 'RIBBON WAVE'];
+  const SACRED0 = SHAPES.length, SACRED = SACRED_NAMES.map((_, i) => SACRED0 + i), RETIRED = [7, 8, 9, 11, 12, 13];
+  SHAPES.push('seed', 'flower', 'metatron', 'nestedvesica', 'vesicachain', 'rosette', 'pinwheel', 'goldenmandala', 'whirlpool', 'torus', 'ribbon');
+  SHAPE_NAMES.push(...SACRED_NAMES);
+  GROUPS[1][1] = GROUPS[1][1].filter((k) => RETIRED.indexOf(k) < 0); GROUPS.splice(1, 0, ['SACRED', SACRED.slice()]);
+  Object.assign(DEF, { bloom: 0.5, breathe: 0, petals: 0 });
+  const PET_DEF = [6, 0, 0, 0, 0, 4, 4, 4, 5, 0, 0], SC_N = 1024, PHI = (1 + Math.sqrt(5)) / 2;
+  const sPt = (c, a) => [c.x + c.r * cos(a), c.y + c.r * sin(a)], sAng = (c, p) => Math.atan2(p[1] - c.y, p[0] - c.x);
+  const sShort = (a0, a1) => { let d = a1 - a0; while (d > PI) d -= TAU; while (d < -PI) d += TAU; return a0 + d; };
+  function sArc(out, c, a0, a1, n) { n = n || Math.max(8, Math.ceil(Math.abs(a1 - a0) / TAU * 160)); for (let i = 1; i <= n; i++) out.push(sPt(c, a0 + (a1 - a0) * i / n)); }
+  function sLine(out, p, q, n) { for (let i = 1; i <= n; i++) out.push([p[0] + (q[0] - p[0]) * i / n, p[1] + (q[1] - p[1]) * i / n]); }
+  function sMeet(c1, c2) {   // where two circles cross, or touch (one point, from inside or outside)
+    const dx = c2.x - c1.x, dy = c2.y - c1.y, d = Math.hypot(dx, dy); if (d < 1e-9) return null;
+    if (Math.abs(d - Math.abs(c1.r - c2.r)) < 1e-6) { const big = c1.r > c2.r ? c1 : c2, sg = big === c1 ? 1 : -1, q = [big.x + sg * dx / d * big.r, big.y + sg * dy / d * big.r]; return [q, q]; }
+    if (Math.abs(d - c1.r - c2.r) < 1e-6) { const q = [c1.x + dx / d * c1.r, c1.y + dy / d * c1.r]; return [q, q]; }
+    if (d > c1.r + c2.r || d < Math.abs(c1.r - c2.r)) return null;
+    const a = (c1.r * c1.r - c2.r * c2.r + d * d) / (2 * d), h = Math.sqrt(Math.max(0, c1.r * c1.r - a * a)), mx = c1.x + a * dx / d, my = c1.y + a * dy / d;
+    return [[mx + h * dy / d, my - h * dx / d], [mx - h * dy / d, my + h * dx / d]];
+  }
+  // crossing circles, each once round from a point it shares with the circle before it; between circles only along arcs of them
+  function circleTour(C) {
+    const out = [], seen = new Set();
+    const visit = (i, start) => {
+      seen.add(i); const c = C[i], a0 = sAng(c, start); out.push(start); sArc(out, c, a0, a0 + TAU);
+      const nb = []; C.forEach((d, j) => { if (seen.has(j)) return; const m = sMeet(c, d); if (m) nb.push([j, m[0]]); });
+      nb.sort((x, y) => (((sAng(c, x[1]) - a0) % TAU + TAU) % TAU) - (((sAng(c, y[1]) - a0) % TAU + TAU) % TAU));
+      for (const [j, q] of nb) { if (seen.has(j)) continue; const aq = sAng(c, q); sArc(out, c, a0, sShort(a0, aq)); visit(j, q); sArc(out, c, aq, sShort(aq, a0)); }
+    };
+    visit(0, sPt(C[0], -HPI)); return seen.size === C.length ? out : null;
+  }
+  const goldArm = (turns, r0) => { const arm = [[r0, 0]]; let cx = 0, cy = 0, a = 0, r = r0;   // quarter arcs, each φ times the last, carrying on from each other
+    for (let k = 0; k < turns; k++) { if (k) { const px = cx + r * cos(a), py = cy + r * sin(a); r *= PHI; cx = px - r * cos(a); cy = py - r * sin(a); } sArc(arm, { x: cx, y: cy, r }, a, a + HPI, 30); a += HPI; } return arm; };
+  function sacredPts(j, b, pet) {
+    const f = 0.6 + 0.8 * b;   // a circle's radius about its own centre (1 at 50 %)
+    const hexC = (rings) => { const C = []; for (let q = -rings; q <= rings; q++) for (let w = -rings; w <= rings; w++) { const v = -q - w; if (Math.max(Math.abs(q), Math.abs(w), Math.abs(v)) > rings) continue; C.push({ x: q + w / 2, y: w * Math.sqrt(3) / 2, r: f }); }
+      return C.sort((a, c) => Math.hypot(a.x, a.y) - Math.hypot(c.x, c.y) || Math.atan2(a.y, a.x) - Math.atan2(c.y, c.x)); };
+    if (j === 0) { const C = [{ x: 0, y: 0, r: f }]; for (let i = 0; i < pet; i++) C.push({ x: cos(i * TAU / pet), y: sin(i * TAU / pet), r: f }); return circleTour(C); }
+    if (j === 1) { const C = hexC(2); C.push({ x: 0, y: 0, r: 2 + f }); return circleTour(C); }
+    if (j === 2) {
+      const P = [[0, 0]]; for (let k = 0; k < 6; k++) { const a = k * PI / 3 - HPI; P.push([2 * cos(a), 2 * sin(a)], [4 * cos(a), 4 * sin(a)]); }
+      const used = new Set(), key = (a, c) => (a < c ? a + ',' + c : c + ',' + a), st = [0], circ = [];
+      while (st.length) { const v = st[st.length - 1]; let u = -1; for (let q = 0; q < 13; q++) if (q !== v && !used.has(key(v, q))) { u = q; break; } if (u < 0) circ.push(st.pop()); else { used.add(key(v, u)); st.push(u); } }
+      const out = [P[circ[0]].slice()], done = new Set(), r = Math.min(1.4, f);
+      for (let i = 1; i < circ.length; i++) { const v = circ[i - 1], a = P[v], c = P[circ[i]], L = Math.hypot(c[0] - a[0], c[1] - a[1]);
+        if (!done.has(v)) { done.add(v); const e = [a[0] + (c[0] - a[0]) * r / L, a[1] + (c[1] - a[1]) * r / L]; sLine(out, a, e, 4); const cc = { x: a[0], y: a[1], r }, a0 = sAng(cc, e); sArc(out, cc, a0, a0 + TAU); sLine(out, e, c, 24); }
+        else sLine(out, a, c, 28); }
+      return out; }
+    if (j === 3) { const C = [1.5, 2.5, 3.5, 4.5].map((r) => ({ x: 0, y: 0, r })); [1, 2, 3].forEach((r) => C.push({ x: 0, y: -1.5, r: r * f }, { x: 0, y: 1.5, r: r * f })); return circleTour(C); }
+    if (j === 4) return circleTour([0, -1, 1, -2, 2].map((x) => ({ x, y: 0, r: f })));
+    if (j === 5) { const C = [{ x: 0, y: 0, r: f }]; for (let k = 0; k < pet; k++) { const a = PI / pet + k * TAU / pet; C.push({ x: cos(a), y: sin(a), r: 1 + f }); } return circleTour(C); }
+    if (j === 6) { const out = [[0, 0]], h = 0.3 + 0.4 * b, semi = (q0, q1, sg) => { const c = { x: (q0[0] + q1[0]) / 2, y: (q0[1] + q1[1]) / 2, r: Math.hypot(q1[0] - q0[0], q1[1] - q0[1]) / 2 }, a0 = sAng(c, q0); sArc(out, c, a0, a0 + sg * PI, 90); };
+      for (let k = 0; k < pet; k++) { const a = k * TAU / pet - HPI, u = [cos(a), sin(a)], m = [u[0] * h, u[1] * h]; semi([0, 0], u, -1); semi(u, m, -1); semi(m, [0, 0], 1); } return out; }
+    if (j === 7 || j === 8) {   // arms in from the circle round them, along the circle to the next
+      let arm;
+      if (j === 7) arm = goldArm(14, 0.004);
+      else { const k = Math.log(PHI) / HPI, th1 = Math.log(1 / 0.02) / k; arm = []; for (let q = 0; q <= 240; q++) { const th = th1 * (1 - q / 240), r = Math.exp(-k * th); arm.push([r * cos(-th), r * sin(-th)]); } }
+      const e = arm[arm.length - 1], sc = 1 / Math.hypot(e[0], e[1]), ea = Math.atan2(e[1], e[0]), out = [];
+      for (let k = 0; k < pet; k++) { const t = k * TAU / pet - HPI - ea, ct = cos(t), st = sin(t), A = arm.map((q) => [sc * (q[0] * ct - q[1] * st), sc * (q[0] * st + q[1] * ct)]);
+        out.push(...A.slice().reverse(), ...A); sArc(out, { x: 0, y: 0, r: 1 }, k * TAU / pet - HPI, (k + 1) * TAU / pet - HPI, 60); }
+      return out; }
+    if (j === 9) {   // the twisted torus: 29 ellipses (yours), each from its long end, along the outer circle to the next
+      const n = 28, a = 1, bmin = 0.9 - 0.84 * b, tilt = -PI / 5, out = [];
+      for (let i = 0; i <= n; i++) { const t = i / n, bb = a - (a - bmin) * sin(t * HPI), rot = tilt + t * PI, cr = cos(rot), sr = sin(rot);
+        if (i) sArc(out, { x: 0, y: 0, r: a }, tilt + (t - 1 / n) * PI, rot, 6);
+        for (let q = 0; q <= 160; q++) { const u = TAU * q / 160, x = a * cos(u), y = bb * sin(u); out.push([x * cr - y * sr, x * sr + y * cr]); } }
+      sArc(out, { x: 0, y: 0, r: a }, tilt + PI, tilt + TAU, 40); return out; }
+    if (j === 'eye') {   // the celestial eye (yours): the circle R with its 8 concave rays (out and back from the circle), the almond eye whose corners sit on
+      // the circle at (±R, 0), the iris (a hair inside the lids: the step across is under 2 % of R), the pupil filled by a spiral (one hop in to it)
+      const R = 1, out = [], q2 = (p0, c, p1, n) => { for (let i = 1; i <= n; i++) { const t = i / n, u = 1 - t; out.push([u * u * p0[0] + 2 * u * t * c[0] + t * t * p1[0], u * u * p0[1] + 2 * u * t * c[1] + t * t * p1[1]]); } };
+      const circ = { x: 0, y: 0, r: R }, h = 0.45 * R, ar = (R * R + h * h) / (2 * h), off = ar - h, sa = Math.asin(R / ar), iris = h * 0.96, pupil = iris * 0.46 * (0.4 + 1.2 * b);
+      const ray = (i) => { const th = i * PI / 4 - HPI, card = i % 2 === 0, tip = R * (card ? 2.15 : 1.68), hb = card ? 0.27 : 0.24, cd = R + (tip - R) * 0.36, cs = hb * 0.22;
+        const x1 = sPt(circ, th - hb), x2 = sPt(circ, th + hb), T = [tip * cos(th), tip * sin(th)]; out.push(x1); q2(x1, [cd * cos(th - cs), cd * sin(th - cs)], T, 40); q2(T, [cd * cos(th + cs), cd * sin(th + cs)], x2, 40); return th + hb; };
+      const eye = () => {
+        const up = { x: 0, y: off, r: ar }, lo = { x: 0, y: -off, r: ar };
+        sArc(out, up, -HPI + sa, -HPI - sa, 80); sArc(out, lo, HPI + sa, HPI - sa, 80);            // (R, 0) over the top to (-R, 0), under the bottom back
+        sArc(out, up, -HPI + sa, -HPI, 40); out.push([0, -iris]);                                  // to the top of the lid, across to the iris
+        sArc(out, { x: 0, y: 0, r: iris }, -HPI, -HPI + TAU, 120); out.push([0, -pupil]);          // the iris, then in to the pupil
+        for (let k = 0; k <= 160; k++) { const t = k / 160, r = pupil * (1 - t), a = -HPI + t * 6 * TAU; out.push([r * cos(a), r * sin(a)]); }   // the pupil, filled
+        for (let k = 160; k >= 0; k--) { const t = k / 160, r = pupil * (1 - t), a = -HPI + t * 6 * TAU; out.push([r * cos(a), r * sin(a)]); }
+        out.push([0, -iris]); out.push([0, -h]); sArc(out, up, -HPI, -HPI + sa, 40); };            // back to the lid, along it to (R, 0)
+      let a = -HPI - 0.27; for (let i = 0; i < 8; i++) { const th = i * PI / 4 - HPI, hb = i % 2 === 0 ? 0.27 : 0.24;
+        sArc(out, circ, a, th - hb, 30); if (i === 2) { sArc(out, circ, th - hb, 0, 8); eye(); sArc(out, circ, 0, th - hb, 8); } a = ray(i); }
+      sArc(out, circ, a, -HPI - 0.27 + TAU, 30); return out; }
+    // the ribbon wave (yours): 24 lines from the top point to the bottom point; down one, up the next
+    const env = (t) => Math.pow(sin(PI * t), 0.75) * (0.55 + 0.25 * sin(t * PI * 5 + 0.4) + 0.2 * cos(t * PI * 11 - 0.8)), out = [], W = 340 / 315 * f;
+    for (let i = 0; i < 24; i++) { const p = i / 23 * 2 - 1, line = [];
+      for (let q = 0; q <= 600; q++) { const t = q / 600, cv = sin(t * PI * 11); line.push([cv * W * env(t) * (0.65 + 0.35 * p), 2 * t - 1 + p * 22 / 315 * Math.abs(cv) * sin(PI * t)]); }
+      out.push(...(i % 2 ? line.reverse() : line)); }
+    return out;
+  }
+  // into a table: centred, the larger side to -1..1, spaced evenly along the whole length (an even speed), closed
+  function sacredTable0(j, b, pet) {
+    let pts = sacredPts(j, b, pet); if (!pts) pts = sacredPts(j, 0.5, pet);   // a BLOOM that pulls a figure apart: as drawn
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const q of pts) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, m = Math.max(x1 - x0, y1 - y0) / 2 || 1, n = pts.length, L = new Float64Array(n);
+    for (let i = 1; i < n; i++) L[i] = L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    const N = j === 10 || j === 2 || j === 1 ? 4 * SC_N : SC_N, T = new Float64Array(3 * N), tot = L[n - 1] || 1; let k = 0;
+    for (let i = 0; i < N; i++) { const t = tot * i / N; while (k < n - 2 && L[k + 1] < t) k++; const sg = L[k + 1] - L[k], fr = sg > 1e-12 ? (t - L[k]) / sg : 0;
+      T[3 * i] = (pts[k][0] + (pts[k + 1][0] - pts[k][0]) * fr - cx) / m; T[3 * i + 1] = (pts[k][1] + (pts[k + 1][1] - pts[k][1]) * fr - cy) / m; T[3 * i + 2] = 0; }
+    return T;
+  }
+  const SCACHE = new Map();
+  function sacredTable(j, b, pet) { const key = j + ':' + b + ':' + pet; let T = SCACHE.get(key); if (!T) { if (SCACHE.size > 300) SCACHE.clear(); T = sacredTable0(j, b, pet); SCACHE.set(key, T); } return T; }
+  const EMBLEMS = { eye: () => sacredPts('eye', 0.5, 0) };   // pictures, not paths
+  Orbit.prototype.sacred = function (o, k, p, ph) {
+    const j = k - SACRED0, b = Math.round(clamp((o.bloom === undefined ? 0.5 : o.bloom) + 0.5 * (o.breathe || 0) * sin(TAU * ph), 0, 1) * 50) / 50;
+    const pet = PET_DEF[j] ? (o.petals >= 3 ? Math.round(o.petals) : PET_DEF[j]) : 0, T = sacredTable(j, b, pet);
+    this.along(T, T.length / 3, p, true);
+  };
+/*}F*//*F{*//*Q4*/
+  /* trial 67: the QUADRUPLE SPIRAL pad (SKIN). The pad turned 45°: the four corners become four wells, NORTH (corner 1), EAST (2),
+     WEST (3), SOUTH (4), each the eye of a spiral; the blend is ORB's own corner blend on the turned point. Toward a well's eye is
+     DEPTH (that element's intensity); the small diamond in the middle is ETHER (all four equally). */
+  const WELL_R = 0.3, WELL_POS = [[0.5, 0.5 - WELL_R], [0.5 + WELL_R, 0.5], [0.5 - WELL_R, 0.5], [0.5, 0.5 + WELL_R]], WELL_NAMES = ['NORTH', 'EAST', 'WEST', 'SOUTH'], ETHER_R = 0.07;
+  DEF.skin = 'grid';
+  const wellMap = (x, y) => { const dx = x - 0.5, dy = y - 0.5; return [clamp(0.5 + dx + dy, 0, 1), clamp(0.5 + dy - dx, 0, 1)]; };   // N -> top left, E -> top right, W -> bottom left, S -> bottom right
+  const wellDepth = (x, y, k) => clamp(1 - Math.hypot(x - WELL_POS[k][0], y - WELL_POS[k][1]) / WELL_R, 0, 1);
+  const inEther = (x, y) => Math.abs(x - 0.5) + Math.abs(y - 0.5) < ETHER_R;
+/*}F*//*F{*//*S8*/
+  // trial 68: the STAR view's SOLAR SPECTROSCOPE: one star layer of rays per corner (outer to inner by colour: cream 8 points, gold 12, tangerine 16,
+  // crimson 4: every count a multiple of 4, so every star has its tips on the X and Y axes, top / bottom / left / right), each grown and waved by its
+  // engine; starR is a straight-edged regular star's outline (tips at 1, valleys at `inner`)
+  const SOLAR = { '#efe2c4': { pts: 8, rays: 160, maxR: 1, width: 1.5, freq: 16, dir: 1 }, '#e2a84a': { pts: 12, rays: 144, maxR: 0.817, width: 2, freq: 12, dir: -1 },
+    '#f08a3c': { pts: 16, rays: 128, maxR: 0.63, width: 2.4, freq: 16, dir: 1 }, '#e0503c': { pts: 4, rays: 76, maxR: 0.447, width: 2.8, freq: 8, dir: -1 } };
+  Object.assign(DEF, { stWave: 0.5, stSpin: 0, stDepth: 0.54, eye: true, kFolds: 8, kDepth: 0.55, kTrails: true, dSharp: 0.28, dSpread: 1.05, dNest: true });
+  function starR(th, n, inner) { const sec = TAU / n, half = sec / 2, l = Math.abs((((th % sec) + sec) % sec) - half); return inner / (inner * cos(l) + ((1 - inner * cos(half)) / sin(half)) * sin(l)); }
+/*}F*//*F{*//*Q9*/
+  /* trial 69: the QUADRUPLE SPIRAL as a path (a SACRED shape): the same four arms as the pad's skin, the point coiling from the middle into each
+     well's eye (NORTH, EAST, SOUTH, WEST: deeper into each element) and unwinding back out through ETHER to the next. At SIZE 100 % and the
+     point in the middle it lies exactly on the skin (pad coordinates, not fitted). */
+  const QUAD = SHAPES.length; SHAPES.push('quadspiral'); SHAPE_NAMES.push('QUADRUPLE SPIRAL'); SACRED.push(QUAD); GROUPS[1][1].push(QUAD);
+  const quadTable = (() => { const pts = [];
+    for (const k of [0, 1, 3, 2]) { const ex = WELL_POS[k][0], ey = WELL_POS[k][1], a0 = Math.atan2(0.5 - ey, 0.5 - ex), arm = [];
+      for (let i = 0; i <= 240; i++) { const t = i / 240, r = WELL_R * Math.pow(1 - t, 1.1) + 0.012 * t, a = a0 + 1.35 * TAU * t; arm.push([2 * (ex + r * cos(a) - 0.5), 2 * (ey + r * sin(a) - 0.5)]); }
+      pts.push(...arm, ...arm.slice().reverse()); }
+    const n = pts.length, L = new Float64Array(n); for (let i = 1; i < n; i++) L[i] = L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    const N = 2048, T = new Float64Array(3 * N), tot = L[n - 1]; let j = 0;
+    for (let i = 0; i < N; i++) { const t = tot * i / N; while (j < n - 2 && L[j + 1] < t) j++; const g = L[j + 1] - L[j], f = g > 1e-12 ? (t - L[j]) / g : 0;
+      T[3 * i] = pts[j][0] + (pts[j + 1][0] - pts[j][0]) * f; T[3 * i + 1] = pts[j][1] + (pts[j + 1][1] - pts[j][1]) * f; }
+    return T; })();
+  /* the SACRED figures as their true primitives (circles, arcs, lines, ellipses), for the pad to draw exactly at any size: the same figures as
+     the paths (the same BLOOM and PETALS), in the same frame (centred, the larger side to -1..1). null for the ones drawn from their curve. */
+  function sacredFigure(k, o) {
+    const j = k - SACRED0, b = o.bloom === undefined ? 0.5 : o.bloom, f = 0.6 + 0.8 * b, pdef = [6, 0, 0, 0, 0, 4, 4, 4, 5, 0, 0][j], pet = pdef ? (o.petals >= 3 ? Math.round(o.petals) : pdef) : 0, P = [];
+    const C0 = (x, y, r) => P.push({ c: [x, y, r] }), A0 = (x, y, r, a0, a1) => P.push({ a: [x, y, r, a0, a1] }), L0 = (x0, y0, x1, y1) => P.push({ l: [x0, y0, x1, y1] }), E0 = (x, y, rx, ry, rot) => P.push({ e: [x, y, rx, ry, rot] });
+    if (j === 0) { C0(0, 0, f); for (let i = 0; i < pet; i++) C0(cos(i * TAU / pet), sin(i * TAU / pet), f); }
+    else if (j === 1) { for (let q = -2; q <= 2; q++) for (let w = -2; w <= 2; w++) { if (Math.max(Math.abs(q), Math.abs(w), Math.abs(q + w)) > 2) continue; C0(q + w / 2, w * Math.sqrt(3) / 2, f); } C0(0, 0, 2 + f); }
+    else if (j === 2) { const Q = [[0, 0]]; for (let i = 0; i < 6; i++) { const a = i * PI / 3 - HPI; Q.push([2 * cos(a), 2 * sin(a)], [4 * cos(a), 4 * sin(a)]); }
+      const r = Math.min(1.4, f); Q.forEach((q) => C0(q[0], q[1], r)); for (let i = 0; i < 13; i++) for (let m = i + 1; m < 13; m++) L0(Q[i][0], Q[i][1], Q[m][0], Q[m][1]); }
+    else if (j === 3) { [1.5, 2.5, 3.5, 4.5].forEach((r) => C0(0, 0, r)); [1, 2, 3].forEach((r) => { C0(0, -1.5, r * f); C0(0, 1.5, r * f); }); }
+    else if (j === 4) { for (let x = -2; x <= 2; x++) C0(x, 0, f); }
+    else if (j === 5) { C0(0, 0, f); for (let i = 0; i < pet; i++) { const a = PI / pet + i * TAU / pet; C0(cos(a), sin(a), 1 + f); } }
+    else if (j === 6) { const h = 0.3 + 0.4 * b, semi = (p0, p1, sg) => { const cx = (p0[0] + p1[0]) / 2, cy = (p0[1] + p1[1]) / 2, r = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 2, a0 = Math.atan2(p0[1] - cy, p0[0] - cx); A0(cx, cy, r, a0, a0 + sg * PI); };
+      for (let i = 0; i < pet; i++) { const a = i * TAU / pet - HPI, u = [cos(a), sin(a)], m = [u[0] * h, u[1] * h]; semi([0, 0], u, -1); semi(u, m, -1); semi(m, [0, 0], 1); } }
+    else if (j === 7) {   // the golden mandala: each arm's quarter arcs (each φ times the last), turned and scaled as the path's arms; the circle round them
+      const arcs = []; let cx = 0, cy = 0, a = 0, r = 0.004; const PH = (1 + Math.sqrt(5)) / 2;
+      for (let q = 0; q < 14; q++) { if (q) { const px = cx + r * cos(a), py = cy + r * sin(a); r *= PH; cx = px - r * cos(a); cy = py - r * sin(a); } arcs.push([cx, cy, r, a, a + HPI]); a += HPI; }
+      const L = arcs[arcs.length - 1], ex = L[0] + L[2] * cos(L[4]), ey = L[1] + L[2] * sin(L[4]), sc = 1 / Math.hypot(ex, ey), ea = Math.atan2(ey, ex);
+      for (let i = 0; i < pet; i++) { const t = i * TAU / pet - HPI - ea, ct = cos(t), st = sin(t); for (const q of arcs) A0(sc * (q[0] * ct - q[1] * st), sc * (q[0] * st + q[1] * ct), sc * q[2], q[3] + t, q[4] + t); }
+      C0(0, 0, 1); }
+    else if (j === 9) { const n = 28, bmin = 0.9 - 0.84 * b, tilt = -PI / 5; for (let i = 0; i <= n; i++) { const t = i / n; E0(0, 0, 1, 1 - (1 - bmin) * sin(t * HPI), tilt + t * PI); } C0(0, 0, 1); }
+    else return null;
+    // the frame: centred on the figure, its larger side to -1..1 (as the path's table)
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; const grow = (x, y) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; };
+    for (const q of P) { if (q.l) { grow(q.l[0], q.l[1]); grow(q.l[2], q.l[3]); continue; } const g = q.c || q.a || q.e, n = 96, aa = q.a ? q.a[3] : 0, ab = q.a ? q.a[4] : TAU;
+      for (let i = 0; i <= n; i++) { const t = aa + (ab - aa) * i / n; if (q.e) { const ca = cos(g[4]), sa = sin(g[4]), ux = g[2] * cos(t), uy = g[3] * sin(t); grow(g[0] + ux * ca - uy * sa, g[1] + ux * sa + uy * ca); } else grow(g[0] + g[2] * cos(t), g[1] + g[2] * sin(t)); } }
+    return { prims: P, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, m: Math.max(x1 - x0, y1 - y0) / 2 || 1 };
+  }
+  { const sac = Orbit.prototype.sacred; Orbit.prototype.sacred = function (o, k, p, ph) { if (k === QUAD) return this.along(quadTable, quadTable.length / 3, p, true); return sac.call(this, o, k, p, ph); }; }
+/*}F*/  const ORB = { DEF, SHAPES, SHAPE_NAMES, GROUPS, ATT, DEEP, CHAOS, DRAWN, WAVE, OSC, OSC_WAVES, OSC_DEF, DIRS, DIVS, DIV_NAMES, STEPS, STEP_NAMES, ENGINES, ENGINE_NAMES, MAXP, MAXW,
+    sane, Orbit, gains, wavePath, linkOsc, noise, hash, sin, cos, exp, log, TABLES/*F{*//*SL*/, SACRED, RETIRED, EMBLEMS/*}F*//*F{*//*Q4*/, WELL_R, WELL_POS, WELL_NAMES, ETHER_R, wellMap, wellDepth, inEther/*}F*//*F{*//*S8*/, SOLAR, starR/*}F*//*F{*//*Q9*/, QUAD, sacredFigure/*}F*/ };
   if (typeof module !== 'undefined' && module.exports) module.exports = ORB; else root.MosaicORBCore = ORB;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

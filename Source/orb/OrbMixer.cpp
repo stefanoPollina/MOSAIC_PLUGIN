@@ -24,6 +24,10 @@ Snapshot parse (const std::string& text)
     q.div = (int) clampd (std::round (numv (o["div"], 3)), 0, 6); q.step = (int) clampd (std::round (numv (o["step"], 2)), 0, 3); q.motion = o["motion"].truthy() ? 1 : 0;
     q.size = clampd (numv (o["size"], 1), 0, 1); q.rot = clampd (numv (o["rot"], 0), -180, 180); q.tilt = clampd (numv (o["tilt"], 0), -90, 90);
     q.chaos = clampd (numv (o["chaos"], 0), 0, 1); q.glide = clampd (numv (o["glide"], 0.3), 0, 1); q.focus = clampd (numv (o["focus"], 0.5), 0, 1);
+    // trial 66: BLOOM, BREATHE, PETALS (the SACRED shapes); trial 67: SKIN (the wells)
+    q.bloom = clampd (numv (o["bloom"], 0.5), 0, 1); q.breathe = clampd (numv (o["breathe"], 0), 0, 1);
+    { const double pt = numv (o["petals"], 0); q.petals = pt >= 3 ? (int) clampd (std::floor (pt + 0.5), 3, 8) : 0; }
+    q.spiral4 = o["skin"].str == "spiral4";
     { const auto& d = o["draw"]; q.dn = 0; if (d.isArray()) { int m = (int) std::min<size_t> (d.arr.size(), 2 * MAXP); m -= m % 2; for (int i = 0; i < m; ++i) q.draw[(size_t) i] = clampd (numv (d.arr[(size_t) i], 0), -1, 1); q.dn = m / 2; } }
     { const auto& p = o["path"]; q.wn = 0; if (p.isArray()) { int m = (int) std::min<size_t> (p.arr.size(), 3 * MAXW); m -= m % 3; for (int i = 0; i < m; ++i) q.path[(size_t) i] = clampd (numv (p.arr[(size_t) i], 0), -1, 1); q.wn = m / 3; } }
     { const auto& c = o["osc"]; Osc& s = q.osc;
@@ -94,7 +98,8 @@ void Mixer::process (const float* const in[4][2], const float* const din[4][2], 
             if (on && others && now - lastHeard[e] > 2) on = false;   // on but silent while another plays: its share goes to the others
             active[k] = on;
         }
-        gains (pt[0], pt[1], active, gc, S.focus);
+        if (S.spiral4) { double m4[2]; wellMap (pt[0], pt[1], m4); gains (m4[0], m4[1], active, gc, S.focus); }   // trial 67: the wells: the blend on the turned point
+        else gains (pt[0], pt[1], active, gc, S.focus);
         for (int k = 0; k < 4; ++k) gT[engineIndex (S.corners[(size_t) k])] = gc[k];
     }
     else { wasOn = false; for (int e = 0; e < 4; ++e) gT[e] = 1; }
