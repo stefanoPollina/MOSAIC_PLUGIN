@@ -72,3 +72,25 @@ Results:
 - CPU for the re-voiced drum with rattles, sub and ENHANCE, 6 voices rolling: about 1.5 % of one core.
 
 The host's MIDI pressure now goes through `setPressureExpr`, as the page's expr message does, so a re-voiced skin re-tunes under pressure.
+
+## Rhythms (trials 63, 64, 69) and the ENHANCE bus (trial 64)
+`ElementsRhythm.cpp` is the page's RY, GS, EQ and Q9 blocks line for line, each wrapper its own method in the page's chain
+(noteOn: RUN WITH SEQ -> ENHANCE bus -> RHYTHM -> the instrument; ryStrike: KICK ON CENTRE -> fingertip -> stroke). It covers:
+- **RHYTHM:** a held key plays the read rhythm (rPos rMs rVel rZone rKind rCycle from elementsLab: the C++ has no parser), locked to the
+  SEQ's beat through the same syncs as the breath phrases (the host now syncs when MOUTH or RHYTHM is on); HUMAN, ACCEL, TIMER, CALLBACK
+- **Micro ghosts and GHOST:** fingertip strokes to the ms (+-1 s), the GHOST fill of the free grid slots (different every cycle)
+- **The ENHANCE bus:** LOW 808 / KICK / SUB and TAIL up / down for the breath and particle instruments
+- **RUN WITH SEQ** (the SEQ alone plays the rhythm on NOTE; keys ignored; stops 1.25 s after the SEQ) and **KICK ON CENTRE**
+
+    node make_cases_70.js > cases_70.json   # 119 cases: the whole library at two HUMANs, micro ghosts, flams, ruffs, mutes, ms offsets, GHOST, ACCEL,
+                                            # CALLBACK, TIMER, SEQ-locked at 120 / 135, two keys, tempo and text changes, other instruments, RUN WITH SEQ,
+                                            # KICK ON CENTRE x LOW, the ENHANCE bus on 9 instruments x 6 settings, 16 random sets
+    g++ -std=c++17 -O2 -ffp-contract=off -I Source tests/elements/render_elements.cpp Source/elements/{ElementsCore,ElementsBreath,ElementsVoicing,ElementsRhythm}.cpp -o render_elements
+
+Result: 119 cases, 98 bit-identical, worst difference 3e-8 (-151 dB: std::pow / exp / log against V8's, as before). The earlier suites against the
+trial-70 page: 229 cases 155 bit-identical (-144 dB), breath 106/106, trial 61 71/72 (-151 dB); the C++ renders of all of them are byte-for-byte
+the trial-61 build's except `dv_enh_oceandrum` (the ocean drum with LOW 808: a bus instrument, now with the bus, as the page).
+`host_test.cpp` adds: a held key plays the rhythm on and on; RUN WITH SEQ plays from the SEQ's step gates alone and stops with the SEQ (another
+part's key ignored); off, the gates play nothing; KICK ON CENTRE changes the kit; LOW SUB from the patch on a breath instrument.
+`plugin_page.py` adds: the read rhythm, RUN WITH SEQ, KICK ON CENTRE and GHOST reach the C++; the ORB's SACRED shape, BLOOM, BREATHE, PETALS,
+SKIN and the QUADRUPLE SPIRAL reach the C++.

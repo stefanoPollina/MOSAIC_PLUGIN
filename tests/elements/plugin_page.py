@@ -35,4 +35,15 @@ with sync_playwright() as p:
     o = S.get('orb') or {}
     print(ok(o.get('on') and o.get('shape') == 22 and o.get('focus') == 0.8 and o.get('osc', {}).get('link') == 'A' and 'A' in (S.get('orbLayers') or {}) and S.get('orbOn', {}).get('e') and S.get('orbOn', {}).get('w')),
           'ORB ON -> C++ gets orb, orbLayers, orbOn', {k: o.get(k) for k in ('on', 'shape', 'focus')}, S.get('orbOn'), list((S.get('orbLayers') or {}).keys()))
+    # trials 63-70: a rhythm with micro ghosts, RUN WITH SEQ and KICK ON CENTRE reach the C++ as the read arrays; ORB's SACRED shape, BLOOM and the wells' SKIN
+    pg.click('nav.tabs>button[data-page="elements"]'); time.sleep(0.8)
+    pg.evaluate("() => { const E = window.MosaicElements; E.bridge.write(Object.assign(JSON.parse(JSON.stringify(E.S)), { on: true, inst: 'framedrum', rhythm: true, rSeq: true, rLowC: true, rNote: 38, rGhost: 0.4, rMode: 'steps', rDiv: 4, rText: 'DUM+(ti)>40@20 . TEK (ka)@15' })); }"); time.sleep(1.5); L = lab()
+    print(ok(L and L['rhythm'] and L['rSeq'] and L['rLowC'] and L['rNote'] == 38 and L.get('rKind') == [0, 2, 0, 2] and L.get('rMs') == [0, 40, 0, 0] and L.get('rCycle') == 1 and L.get('rGhost') == 0.4),
+          'RHYTHM -> C++ gets the read rhythm', {k: L.get(k) for k in ('rhythm', 'rSeq', 'rLowC', 'rNote', 'rPos', 'rMs', 'rKind', 'rCycle', 'rGhost')} if L else L)
+    pg.click('nav.tabs>button[data-page="orb"]'); time.sleep(1)
+    pg.evaluate("() => __orbPut({ orbit: true, shape: 24, bloom: 0.7, breathe: 0.3, petals: 5, skin: 'spiral4' })"); time.sleep(1.5)
+    o = (pg.evaluate('() => window.__OUT.lastState || {}').get('orb') or {})
+    print(ok(o.get('shape') == 24 and o.get('bloom') == 0.7 and o.get('breathe') == 0.3 and o.get('petals') == 5 and o.get('skin') == 'spiral4'), 'ORB SACRED + wells -> C++ gets shape, bloom, breathe, petals, skin', {k: o.get(k) for k in ('shape', 'bloom', 'breathe', 'petals', 'skin')})
+    pg.evaluate("() => __orbPut({ orbit: true, shape: 34 })"); time.sleep(1); o = (pg.evaluate('() => window.__OUT.lastState || {}').get('orb') or {})
+    print(ok(o.get('shape') == 34), 'QUADRUPLE SPIRAL (34) -> C++', o.get('shape'))
     print('page errors:', errs); br.close()

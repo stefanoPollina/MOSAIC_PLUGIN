@@ -62,6 +62,25 @@ Lab parseLab (const std::string& s)
             }
         L.p.mN = n;
     }
+    // RHYTHMS (trials 63, 64, 69): the rhythm as the page read it (elementsLab carries the arrays), GHOST, RUN WITH SEQ, KICK ON CENTRE
+    L.p.rhythm = v["rhythm"].truthy(); L.p.rHuman = num ("rHuman", 0.3, 0, 1); L.p.rAccel = num ("rAccel", 0, 0, 60); L.p.rTimer = num ("rTimer", 0, 0, 120);
+    { const auto& c = v["rCall"]; L.p.rCall = c.type == json::Value::Number && c.num == c.num ? c.num : 0; }
+    L.p.rCycle = num ("rCycle", 1, 0.25, 64);
+    {
+        const auto& P = v["rPos"]; const auto& M = v["rMs"]; const auto& V = v["rVel"]; const auto& Z = v["rZone"]; const auto& K = v["rKind"];
+        auto at = [] (const json::Value& a, size_t i, double d) { return a.isArray() && i < a.arr.size() && a.arr[i].type == json::Value::Number && a.arr[i].num == a.arr[i].num ? a.arr[i].num : d; };
+        L.p.rHas = P.isArray() && M.isArray() && V.isArray() && Z.isArray() && K.isArray(); int n = 0;
+        if (L.p.rHas)
+            for (size_t i = 0; i < (size_t) Params::RY_MAX && i < P.arr.size(); ++i, ++n)
+            {
+                L.p.rPos[i] = at (P, i, 0); L.p.rMs[i] = at (M, i, 0); L.p.rVel[i] = at (V, i, 0.72); L.p.rZone[i] = at (Z, i, -1);
+                L.p.rKind[i] = (int) std::floor (at (K, i, 0) + 0.5);
+            }
+        L.p.rN = n;
+    }
+    L.p.rGhost = num ("rGhost", 0, 0, 1); L.p.rGhLvl = num ("rGhLvl", 0.25, 0, 1); L.p.rGhFeel = num ("rGhFeel", 0, -40, 40);
+    { const int dv = (int) num ("rGhDiv", 4, 0, 99); L.p.rGhDiv = dv; }
+    L.p.rSeq = v["rSeq"].truthy(); L.p.rLowC = v["rLowC"].truthy(); L.p.rNote = (int) std::floor (num ("rNote", 40, 12, 96) + 0.5);
     return L;
 }
 }
@@ -126,7 +145,7 @@ void ElementsHost::seqClock (double anchor) { d->anchor = anchor; }
 // every SEQ step (its gate): at a downbeat the engine learns which beat it is, at that sample (the page's elements-controller.js seqStep)
 void ElementsHost::seqStep (double time)
 {
-    auto& D = *d; if (! D.lab.on || ! D.lab.p.mouth || ! (D.anchor > 0)) return;
+    auto& D = *d; if (! D.lab.on || (! D.lab.p.mouth && ! D.lab.p.rhythm) || ! (D.anchor > 0)) return;   // trial 63: the rhythm locks to it too
     const double beat = (time - D.anchor) * D.bpm / 60, r = std::floor (beat + 0.5);
     if (r >= 0 && std::abs (beat - r) < 0.02 && D.q.size() < 512) D.q.push_back ({ (long long) std::floor (time * D.sr + 0.5), 7, 0, 0, r, false });
 }

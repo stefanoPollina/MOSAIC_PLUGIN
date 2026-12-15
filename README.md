@@ -22,6 +22,9 @@ Continuum Mosaic (https://stefanopollina.github.io/mosaic_subtractive_fm/) as a 
   - `Source/dsp/MosaicVoice` — the voice engine (both layers, LFOs, sequencers): sample-identical (`tests/compare_voice.py`, 70/70).
   - `Source/dsp/MosaicFx` + `WebAudioParts` — the whole effects chain, rebuilt with Chrome's own Web Audio behaviour
     (`tests/compare_fx.py`, 29/29; 72–122 dB, AIR 47 dB against a browser that does not repeat itself).
+  - `Source/elements` — Resonant Elements (trials 56-70): every instrument, Breath & Air, breath phrases, drums & voicing, rhythms with micro ghosts,
+    GHOST, RUN WITH SEQ, KICK ON CENTRE and the ENHANCE bus; checked against the page's engine (`tests/elements`).
+  - `Source/orb` — ORB (trials 60-70): the point, its paths (the SACRED shapes and the QUADRUPLE SPIRAL bit for bit, `tests/orb`) and the mix, with the wells.
   - `Source/dsp/TableEngine`, `WtCore`, `PeriodicOsc` — TABLE, the wavetable engine: all 134 tables bit-exact
     (`tests/compare_wt.py`), voices 81–125 dB (`tests/compare_table.py`; self-FM 35–39 dB).
 - **Host MIDI** plays notes sample-accurately in C++ (the page still hears it for BANK and the recorder). While BANK's

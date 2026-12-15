@@ -30,7 +30,14 @@ struct Params
     // warmth, tail. DRONE FLUTES: drone1 / drone2 (0 off, 1 tonic, 2 octave under, 3 fifth), droneLvl. All neutral by default.
     bool bright = false; double heat = 0.5, wet = 0.5, hide = 0.4; bool fur = false; int back = 0;
     int low = 0; double lowAmt = 0.5, skin = 0.5, presence = 0.5, warmth = 0, tail = 0.5;
-    int drone1 = 1, drone2 = 3; double droneLvl = 0.7;   // HOLD TIME, ROLL WINDOW, PRESSURE and BEND DEPTH   // TONE: a resonant low-pass after the voices (cutoff 0..1 = 40 Hz .. 20 kHz)
+    int drone1 = 1, drone2 = 3; double droneLvl = 0.7;
+    // RHYTHMS (trials 63, 64, 69; ElementsRhythm.cpp): the rhythm as the page read it (rPos beats, rMs, rVel, rZone -1 = POSITION, rKind 0 open
+    // 1 muted 2 fingertip ghost), HUMAN, ACCEL, TIMER, the CALLBACK counter; GHOST fill; RUN WITH SEQ on NOTE, KICK ON CENTRE
+    static constexpr int RY_MAX = 160;
+    bool rhythm = false, rHas = false; double rHuman = 0.3, rAccel = 0, rTimer = 0, rCall = 0, rCycle = 1; int rN = 0;
+    std::array<double, RY_MAX> rPos {}, rMs {}, rVel {}, rZone {}; std::array<int, RY_MAX> rKind {};
+    double rGhost = 0, rGhLvl = 0.25, rGhFeel = 0; int rGhDiv = 4;
+    bool rSeq = false, rLowC = false; int rNote = 40;   // HOLD TIME, ROLL WINDOW, PRESSURE and BEND DEPTH   // TONE: a resonant low-pass after the voices (cutoff 0..1 = 40 Hz .. 20 kHz)
 };
 int holdAuto (int inst);   // the held gesture AUTO picks for an instrument (-1: none)
 int instrumentIndex (const std::string& id);   // -1 if unknown
@@ -42,10 +49,11 @@ public:
     Core (double sampleRate, uint32_t seed);
     void setParams (const Params& p);   // the knobs that act on sounding notes re-tune them (at the next render)
     const Params& params() const { return P; }
-    void noteOn (uint64_t id, int note, double vel);
+    void noteOn (uint64_t id, int note, double vel);    // trials 63-69: RUN WITH SEQ -> ENHANCE bus -> RHYTHM -> the instrument
     void noteOff (uint64_t id);
     void sustain (bool on);
     void panic();
+    static constexpr uint64_t RY_ID = 0xF00D000000000001ull, SEQ_ID = 0xF00D000000000002ull;   // the page's 'ry' and 'seq' voices
     void setPressure (double press);   // 0..1, mod wheel / aftertouch: x1 .. x2.5 on the ongoing gestures
     void setBend (double bend);        // -1..1: POSITION +-0.5
     void choke();                      // a hand on it: everything sounding fades out over about 40 ms
@@ -56,6 +64,21 @@ public:
     void render (float* L, float* R, int off, int n);   // writes frames [off, off + n)
 
 private:
+    // the engine before trial 63 (ElementsCore.cpp), and the layers the page wraps round it (ElementsRhythm.cpp)
+    void noteOnB (uint64_t id, int note, double vel); void noteOffB (uint64_t id); void panicB(); int activeB() const; void renderB (float* L, float* R, int off, int n);
+    void noteOnRy (uint64_t id, int note, double vel); void noteOffRy (uint64_t id); int activeRy() const; void renderRy (float* L, float* R, int off, int n);
+    void noteOnEq (uint64_t id, int note, double vel); int activeEq() const; void renderEq (float* L, float* R, int off, int n);
+    void ryCallback (bool stopAfter); double ryRate() const; void ryFill(); void ryFillRy(); void ryStrike (double vel, double zone, int kind);
+    void ryStrikeGs (double vel, double zone, int kind); void ryStrikeRy (double vel, double zone, int kind); bool ryPlays() const;
+    void setParamsRy (const Params& p, double call0);
+    // RHYTHM state
+    std::array<double, Params::RY_MAX> rPos {}, rMs {}, rVel {}, rZone {}; std::array<int, Params::RY_MAX> rKind {}; int rN = 0; double rCycle = 1; bool rAlloc = false;
+    struct Held { uint64_t id; int note; double vel; }; std::vector<Held> ryHeld;
+    struct Ev { double s, vel, zone; int kind; }; std::vector<Ev> ryQ;
+    bool ryRun = false, ryStopAfter = false, ryHasNote = false; int ryCall = 0, ryNote = 0, ryCallK = 0; double ryKeyVel = 0, ryT0 = 0, ryBeat = 0, ryNextCyc = 0, ryDone = -1, ryCallT0 = 0, ryCallNext = 0;
+    // ENHANCE bus (trial 64)
+    struct LowT { double lowA = 0, lowF = 0, lowSw = 0, lowS = 1, lowSD = 0, lowD = 0, lowPh = -1, lowR = 1; int lowAt = 0, lowAtN = 0, lowC = 0; } eqT; bool eqHasT = false; double eqF = 0, eqPh = -1, eqE = 0, eqFs = 0; int eqBusy = 0, eqRing = 0;
+    std::array<std::vector<double>, 4> eqD; std::array<int, 4> eqW {}; std::array<double, 4> eqLp {}; bool eqHasD = false; double eqPk = 0, eqF2 = 0, eqG = 1;
     struct Voice
     {
         std::array<double, MAXM> re {}, im {}, c {}, s {}, R {}, w {}, gi {}, gn {}, gb {}, pl {}, pr {}; std::array<int, MAXM> grp {}, mk {}, md {};

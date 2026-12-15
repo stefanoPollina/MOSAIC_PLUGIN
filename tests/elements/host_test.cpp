@@ -166,5 +166,36 @@ int main()
             check (secs / 10 < 0.06, "the re-voiced drum with everything on stays light (under 6 % of one core)");
         }
     }
+    {   // RHYTHMS (trials 63, 64, 69) through the host: a held key plays the rhythm; RUN WITH SEQ plays it from the SEQ's step gates alone
+        // (keys ignored) and stops when the SEQ stops; KICK ON CENTRE keeps LOW under the DUMs only
+        const std::string KIT = ",\"inst\":\"framedrum\",\"hold\":\"auto\",\"rhythm\":true,\"rPos\":[0,0.25,0.5,0.75,1,1,1.25,1.5,1.75],\"rMs\":[0,0,0,0,0,0,0,0,0],\"rVel\":[1,0.14,1,0.14,1,1.15,0.14,1,0.22],\"rZone\":[0.04,0.75,0.96,0.75,0.04,0.9,0.75,0.96,0.9],\"rKind\":[0,2,0,2,0,0,2,0,2],\"rCycle\":2";
+        auto run = [&] (const std::string& extra, bool key, double seqUntil, double secs, std::vector<float>* keep = nullptr, bool other = true) {
+            ElementsHost x; x.prepare (48000); x.setPatch (lab (extra.c_str())); x.setTempo (120); long long fx = 0; play (x, 48000, 0.01, fx);
+            if (key) x.noteOn (5, 40, 100, 0, fx / 48000.0);
+            if (seqUntil > 0) x.seqClock (0.0107);
+            std::vector<double> rms; double acc = 0; int cnt = 0;
+            for (int q = 0; q < (int) (48000 * secs / 128); ++q) { float a[128] {}, b[128] {}, c[128] {}, d2[128] {};
+                for (double g = 0.0107; g < seqUntil; g += 0.125) if (g >= fx / 48000.0 && g < (fx + 128) / 48000.0) x.seqStep (g);
+                if (q == 100 && other) x.noteOn (9, 52, 90, 0, fx / 48000.0);   // another part's key, 0.27 s in
+                x.process (a, b, c, d2, fx); fx += 128; for (int i = 0; i < 128; ++i) { acc += (double) a[i] * a[i]; if (keep) keep->push_back (a[i]); } if (++cnt == 94) { rms.push_back (std::sqrt (acc / (94 * 128))); acc = 0; cnt = 0; } }
+            return rms; };   // RMS per 0.25 s
+        auto mean = [] (const std::vector<double>& v, size_t a, size_t b) { double s = 0; for (size_t i = a; i < b && i < v.size(); ++i) s += v[i]; return s / (double) (b - a); };
+        const auto held = run (KIT, true, -1, 3);
+        int hits = 0; for (size_t i = 1; i < held.size(); ++i) hits += held[i] > 0.01;
+        check (hits >= 10, "RHYTHM: a held key plays the rhythm on and on (every quarter second sounds)");
+        const auto seq = run (KIT + ",\"rSeq\":true,\"rNote\":40", false, 2.0, 4.5);
+        std::printf ("info  RUN WITH SEQ: playing %.4f, 1.5 s after the SEQ stops %.4f\n", mean (seq, 2, 7), mean (seq, 14, 18));
+        check (mean (seq, 2, 7) > 0.02 && mean (seq, 14, 18) < mean (seq, 2, 7) * 0.05, "RUN WITH SEQ: the SEQ alone plays the rhythm, and it stops when the SEQ stops");
+        const auto off = run (KIT, false, 2.0, 2.5, nullptr, false);
+        check (mean (off, 0, 9) < 1e-4, "RUN WITH SEQ off: the SEQ's gates alone play nothing");
+        std::vector<float> lc0, lc1; run (KIT + ",\"rSeq\":true,\"low\":\"kick\",\"lowAmt\":0.9", false, 2.0, 2.0, &lc0); run (KIT + ",\"rSeq\":true,\"rLowC\":true,\"low\":\"kick\",\"lowAmt\":0.9", false, 2.0, 2.0, &lc1);
+        double d = 0; for (size_t i = 0; i < lc0.size(); ++i) d = std::max (d, (double) std::abs (lc0[i] - lc1[i]));
+        check (d > 0.01, "KICK ON CENTRE changes the kit (LOW only under the centre strokes)");
+        // the ENHANCE bus on a breath instrument: LOW SUB adds the octave under
+        auto flute = [&] (const char* e) { ElementsHost x; x.prepare (48000); x.setPatch (lab (e)); long long fx = 0; play (x, 48000, 0.01, fx); x.noteOn (5, 69, 100, 0, fx / 48000.0); return play (x, 48000, 1.0, fx).bus; };
+        const double plain = flute (",\"inst\":\"naf\",\"excite\":\"blow\""), sub = flute (",\"inst\":\"naf\",\"excite\":\"blow\",\"low\":\"sub\",\"lowAmt\":1");
+        std::printf ("info  naf: plain %.4f, with LOW SUB %.4f\n", plain, sub);
+        check (sub > plain * 1.05, "ENHANCE on a breath instrument: LOW SUB from the patch adds to it");
+    }
     std::printf ("%s\n", fails ? "SOME CHECKS FAILED" : "all checks pass"); return fails ? 1 : 0;
 }

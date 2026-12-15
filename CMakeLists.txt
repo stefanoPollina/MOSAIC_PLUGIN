@@ -69,10 +69,10 @@ target_sources(MOSAIC PRIVATE
     Source/dsp/MosaicVoice.cpp Source/dsp/MosaicState.cpp Source/dsp/MosaicFx.cpp
     Source/dsp/TableEngine.cpp Source/dsp/WtCore.cpp Source/dsp/PeriodicOsc.cpp
     Source/formula/jsrt.cpp Source/formula/FormulaExpr.cpp Source/formula/FormulaGen.cpp Source/formula/FormulaHost.cpp
-    Source/elements/ElementsCore.cpp Source/elements/ElementsBreath.cpp Source/elements/ElementsVoicing.cpp Source/elements/ElementsHost.cpp
-    Source/orb/OrbCore.cpp Source/orb/OrbMixer.cpp)
+    Source/elements/ElementsCore.cpp Source/elements/ElementsBreath.cpp Source/elements/ElementsVoicing.cpp Source/elements/ElementsRhythm.cpp Source/elements/ElementsHost.cpp
+    Source/orb/OrbCore.cpp Source/orb/OrbSacred.cpp Source/orb/OrbMixer.cpp)
 # Resonant Elements renders the page's arithmetic to the bit: no fused multiply-add (clang contracts by default on arm64)
-set_source_files_properties(Source/elements/ElementsCore.cpp Source/elements/ElementsBreath.cpp Source/elements/ElementsVoicing.cpp Source/orb/OrbCore.cpp PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
+set_source_files_properties(Source/elements/ElementsCore.cpp Source/elements/ElementsBreath.cpp Source/elements/ElementsVoicing.cpp Source/elements/ElementsRhythm.cpp Source/orb/OrbCore.cpp Source/orb/OrbSacred.cpp PROPERTIES COMPILE_OPTIONS "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-ffp-contract=off>")
 target_include_directories(MOSAIC PRIVATE Source)
 target_compile_definitions(MOSAIC PRIVATE _USE_MATH_DEFINES)   # M_PI and friends on MSVC (the Formula engine)
 target_compile_definitions(MOSAIC PUBLIC

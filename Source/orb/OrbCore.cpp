@@ -118,7 +118,8 @@ double noise (double s, int salt)
     return a + (hash (i + 1, salt) - a) * e;
 }
 
-Orbit::Orbit() { tables(); reset(); }
+// Orbit::Orbit() and ~Orbit(): OrbSacred.cpp (they make and free the SACRED tables)
+void orbTables() { tables(); }
 void Orbit::reset() { s0 = 1; s1 = 1; s2 = 1; done = 0; shapeWas = -1; stepWas = -2; }
 void Orbit::setDraw (const Settings& o) { dn = 0; for (int i = 0; i + 1 < o.dn * 2 && dn < MAXP; i += 2) { dx[(size_t) dn] = o.draw[(size_t) i]; dy[(size_t) dn] = o.draw[(size_t) i + 1]; ++dn; } }
 void Orbit::setPath (const Settings& o) { wn = o.wn; for (int i = 0; i < 3 * wn; ++i) w[(size_t) i] = o.path[(size_t) i]; }
@@ -188,7 +189,7 @@ void Orbit::raw (const Settings& o, double beat)
         osc (o.osc, t);
     }
     else if (k == CHAOS) { ox = 0.75 * noise (ph * 4, 21) + 0.35 * noise (ph * 9.3 + 0.37, 23); oy = 0.75 * noise (ph * 4.6 + 0.5, 22) + 0.35 * noise (ph * 10.1 + 0.71, 24); oz = 0; }
-    else { double p = ph - std::floor (ph); if (o.dir == 1) p = 1 - p; else if (o.dir == 2) { const double q = ph / 2 - std::floor (ph / 2); p = q < 0.5 ? 2 * q : 2 - 2 * q; } shape (k, p); }
+    else { double p = ph - std::floor (ph); if (o.dir == 1) p = 1 - p; else if (o.dir == 2) { const double q = ph / 2 - std::floor (ph / 2); p = q < 0.5 ? 2 * q : 2 - 2 * q; } if (k >= SACRED0) sacred (o, k, p, ph); else shape (k, p); }
 }
 const double* Orbit::at (const Settings& o, double beat)
 {
@@ -223,6 +224,7 @@ const double* Orbit::place (const Settings& o, double X, double Y, double Z)
     out[0] = clampd (o.x + 0.5 * o.size * (X * cr - yy * sr), 0, 1); out[1] = clampd (o.y + 0.5 * o.size * (X * sr + yy * cr), 0, 1); return out;
 }
 
+void wellMap (double x, double y, double out[2]) { const double dx = x - 0.5, dy = y - 0.5; out[0] = clampd (0.5 + dx + dy, 0, 1); out[1] = clampd (0.5 + dy - dx, 0, 1); }
 void gains (double x, double y, const bool active[4], double g[4], double focus)
 {
     const double e = 1 + 4 * focus;

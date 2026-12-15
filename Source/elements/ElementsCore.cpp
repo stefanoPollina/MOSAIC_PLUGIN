@@ -50,6 +50,7 @@ Core::Core (double sampleRate, uint32_t seed) : sr (sampleRate), rng (seed ? see
 
 void Core::setParams (const Params& p)
 {
+    const double call0 = P.rCall;   // trial 63: the CALLBACK counter before
     const bool cond61 = p.heat != P.heat || p.wet != P.wet || p.hide != P.hide || p.fur != P.fur || p.tail != P.tail;
     const bool live = p.force != P.force || p.rate != P.rate || p.octave != P.octave || p.size != P.size || p.material != P.material
         || p.decay != P.decay || p.position != P.position || p.damp != P.damp || p.beat != P.beat || p.bendDepth != P.bendDepth;
@@ -65,9 +66,10 @@ void Core::setParams (const Params& p)
     for (int i = 0; i < P.mN; ++i) { const size_t k = (size_t) i; P.mPos[k] = clampd (P.mPos[k], 0, 64); P.mDur[k] = clampd (P.mDur[k], 0.01, 64); if (P.mCode[k] < 0 || P.mCode[k] >= 11520) P.mCode[k] = 0;
         P.mVel[k] = clampd (P.mVel[k], 0, 1.5); P.mGl[k] = clampd (P.mGl[k], 0.001, 2); P.mVox[k] = clampd (P.mVox[k], -99, 24); P.mBend[k] = clampd (P.mBend[k], -12, 12); }
     if (! instruments()[(size_t) P.inst].hasBreath && P.excite >= Blow) P.excite = P.excite == Swell ? Rub : P.excite == Sigh ? Breathe : P.excite == Pulse || P.excite == Cascade ? Roll : Strike;
+    setParamsRy (p, call0);   // trials 63, 64, 69 (ElementsRhythm.cpp)
 }
 
-int Core::activeVoices() const { int n = 0; for (const auto& v : voices) if (v.active) ++n; return n; }
+int Core::activeB() const { int n = 0; for (const auto& v : voices) if (v.active) ++n; return n; }
 
 Core::Voice* Core::alloc()
 {
@@ -126,7 +128,7 @@ void Core::tune (Voice& v)
     v.wMoved = true;
 }
 
-void Core::noteOn (uint64_t id, int note, double vel)
+void Core::noteOnB (uint64_t id, int note, double vel)
 {
     if (instruments()[(size_t) P.inst].drones > 0) droneOn (id, note, vel); else noteOn0 (id, note, vel);
 }
@@ -277,7 +279,7 @@ void Core::beginGesture (Voice& v, int g)
 }
 
 void Core::release (Voice& v) { v.held = false; v.sustained = false; v.nTarget = 0; v.roll = false; v.holdLeft = 0; if (P.damp > 0) tune (v); }
-void Core::noteOff (uint64_t id) { droneOff (id); }
+void Core::noteOffB (uint64_t id) { droneOff (id); }
 void Core::noteOff0 (uint64_t id)
 {
     if (baOff (id)) return;
@@ -288,9 +290,9 @@ void Core::sustain (bool on)
     sustainOn = on;
     if (! on) for (auto& v : voices) if (v.active && v.sustained) release (v);
 }
-void Core::panic() { dN = 0; baN = 0; for (auto& v : voices) v.active = false; }
+void Core::panicB() { dN = 0; baN = 0; for (auto& v : voices) v.active = false; }
 
-void Core::render (float* L, float* R, int off, int n)
+void Core::renderB (float* L, float* R, int off, int n)
 {
     for (int i = 0; i < n; ++i) { L[off + i] = 0; R[off + i] = 0; }
     for (auto& v : voices) if (v.active) { if (v.ver != ver) tune (v); renderVoice (v, L, R, off, n); }
