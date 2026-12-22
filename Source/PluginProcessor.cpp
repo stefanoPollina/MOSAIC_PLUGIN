@@ -74,6 +74,7 @@ void MosaicProcessor::prepareToPlay (double sampleRate, int)
     table.prepare (sr);
     formula.prepare (sr);
     elements.prepare (sr);
+    ct.prepare (sr);
     orbMix.prepare (sr);
     ringL.assign (1 << 16, 0.f); ringR.assign (1 << 16, 0.f);
     renderedFrames = 0; hostFrames = 0; ringRead = 0;
@@ -197,6 +198,7 @@ void MosaicProcessor::fromPage (const juce::var& list)
         else if (type == "panic") x.kind = Msg::Panic;
         else if (type == "gate") { x.kind = Msg::Gate; x.value = (double) m["value"]; x.time = (double) m["time"]; x.cancel = (bool) m["cancel"]; }
         else if (type == "clock") { x.kind = Msg::Clock; x.value = (double) m["anchor"]; }
+        else if (type == "ctstep") { x.kind = Msg::CtStep; x.note = (int) m["i"]; x.time = (double) m["t"]; x.t2 = m["dur"].isVoid() ? std::nan ("") : (double) m["dur"]; x.on = (bool) m["on"]; x.value = (double) m["v"]; }
         else if (type == "arp") { arpActive = (bool) m["on"]; continue; }
         else if (type == "rec")
         {
@@ -232,6 +234,7 @@ void MosaicProcessor::handle (const Msg& m, double now)
         case Msg::Sustain: { Event e; e.type = EvType::sustain; e.on = m.on; e.time = m.time; voice.post (e); table.sustain (m.on, now); elements.sustain (m.on, m.time); break; }
         case Msg::Panic: voice.panic(); table.panic (now); formula.panic(); elements.panic(); break;
         case Msg::Gate: fx.setGate (m.value, m.time, m.cancel); if (! m.cancel) { elements.seqStep (m.time); orbMix.gate (m.time); } break;
+        case Msg::CtStep: ct.seqStep (m.note, m.time, m.t2, m.on, m.value); break;
         case Msg::Clock: voice.setClockAnchor (m.value); elements.seqClock (m.value); orbMix.clock (m.value); break;
         case Msg::RecStart: recBegin = (long long) m.time; recEnd = (long long) m.t2; recStarted = false; recActive = true; break;
         case Msg::RecStop: if (recActive) { recActive = false; recDoneFlag = true; } break;
@@ -312,6 +315,7 @@ void MosaicProcessor::renderQuantum()
         if (! p->motionKey.empty()) table.setMotionFrames (p->motion, p->motionKey);
         aOn = p->aOn; bOn = p->bOn; polyphony = p->polyphony; glideTime = p->glide;
         orbMix.take (p->orb);
+        if (p->voice) ct.set (p->voice->ct, p->voice->bpm == p->voice->bpm && p->voice->bpm > 0 ? p->voice->bpm : 120);   // the page posts sane(crosstalk) and the SEQ's bpm
         // the previous pack goes back to the message thread to be freed there
         if (live) delete retired.exchange (live.release());
         live.reset (p);
@@ -338,7 +342,8 @@ void MosaicProcessor::renderQuantum()
         }
     }
     for (int i = 0; i < 128; ++i) fm[i] = 0.5f * (L[i] + R[i]);
-    if (! orbMix.engaged())
+    const bool ctOn = ct.active();
+    if (! orbMix.engaged() && ! ctOn)
     {
         table.process (L, R, fm, 128, frame);
         const bool formulaWasSolo = formula.replaces();
@@ -350,7 +355,7 @@ void MosaicProcessor::renderQuantum()
     }
     else
     {
-        // ORB (trial 60): each engine on its own, then the point's mix of them (MOSAIC's own sound still feeds WT's FM, unmixed)
+        // each engine on its own: ORB (trial 60) mixes them at its point; CROSSTALK (trials 106, 109) shapes their levels first
         float mL[128], mR[128], wL[128] {}, wR[128] {}, fL[128] {}, fR[128] {}, fdL[128] {}, fdR[128] {}, eL[128] {}, eR[128] {}, edL[128] {}, edR[128] {};
         std::memcpy (mL, L, sizeof mL); std::memcpy (mR, R, sizeof mR);
         table.process (wL, wR, fm, 128, frame);
@@ -360,10 +365,25 @@ void MosaicProcessor::renderQuantum()
         const bool elementsWasSolo = elements.replaces();
         elements.process (eL, eR, edL, edR, frame);
         if (! elementsWasSolo && elements.replaces()) { voice.panic(); table.panic (now); formula.panic(); }
-        const float* const in[4][2] { { mL, mR }, { wL, wR }, { fL, fR }, { eL, eR } };
-        const float* const din[4][2] { { nullptr, nullptr }, { nullptr, nullptr }, { fdL, fdR }, { edL, edR } };
-        const bool mosaicOn = ! (table.replaces() || formula.replaces() || elements.replaces());
-        orbMix.process (in, din, L, R, dL, dR, 128, now, mosaicOn);
+        if (ctOn)
+        {   // the page taps each engine where it joins the mix: what it hears is the engine's own output (bus or dry, whichever it uses)
+            float fsL[128], fsR[128], esL[128], esR[128];
+            for (int i = 0; i < 128; ++i) { fsL[i] = fL[i] + fdL[i]; fsR[i] = fR[i] + fdR[i]; esL[i] = eL[i] + edL[i]; esR[i] = eR[i] + edR[i]; }
+            const float* const src[4][2] { { mL, mR }, { wL, wR }, { fsL, fsR }, { esL, esR } };
+            const float* lanes[4] { voice.lane (12), voice.lane (13), voice.lane (14), voice.lane (15) };
+            ct.process (src, lanes, 128, now);
+            ct.apply (0, mL, mR, nullptr, nullptr, 128); ct.apply (1, wL, wR, nullptr, nullptr, 128);
+            ct.apply (2, fL, fR, fdL, fdR, 128); ct.apply (3, eL, eR, edL, edR, 128);   // the same gain on the bus and the dry path (one of them is silent)
+        }
+        if (orbMix.engaged())
+        {
+            const float* const in[4][2] { { mL, mR }, { wL, wR }, { fL, fR }, { eL, eR } };
+            const float* const din[4][2] { { nullptr, nullptr }, { nullptr, nullptr }, { fdL, fdR }, { edL, edR } };
+            const bool mosaicOn = ! (table.replaces() || formula.replaces() || elements.replaces());
+            orbMix.process (in, din, L, R, dL, dR, 128, now, mosaicOn);
+        }
+        else
+            for (int i = 0; i < 128; ++i) { L[i] = mL[i] + wL[i] + fL[i] + eL[i]; R[i] = mR[i] + wR[i] + fR[i] + eR[i]; dL[i] = fdL[i] + edL[i]; dR[i] = fdR[i] + edR[i]; }
     }
     for (int k = 0; k < 4; ++k) fx.laneFx[k] = voice.laneFxLive (k) ? voice.lane (k) : nullptr;   // trial 80: lanes to the FX bus
     fx.masterAddL = dL; fx.masterAddR = dR;
@@ -458,6 +478,7 @@ void MosaicProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     if (meterLock.try_lock())
     {
         meterSnap.voices = voice.activeVoices() + table.activeVoices() + formula.activeVoices() + elements.activeVoices(); meterSnap.cpu = cpuLoad; voice.scopeCopy (meterSnap.scope.data());
+        { const auto cm = ct.meter(); meterSnap.ct = ct.active(); for (int k = 0; k < 2; ++k) { meterSnap.ctK[k] = cm.k[k]; meterSnap.ctR[k] = cm.r[k]; meterSnap.ctI[k] = cm.i[k]; } }
         meterLock.unlock();
     }
 }

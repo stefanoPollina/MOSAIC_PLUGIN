@@ -1,4 +1,5 @@
 #include "MosaicState.h"
+#include <cmath>
 #include <map>
 
 namespace mosaic
@@ -142,10 +143,52 @@ void setFilterField (Filter& f, int id, double v)
     if (id > 0 && id < (int) (sizeof p / sizeof p[0])) *p[id] = v;
 }
 
+static CtConf ctFromJson (const json::Value& X)
+{
+    CtConf C; if (! X.isObject()) return C; C.present = true;
+    auto key = [] (const json::Value& x) { const auto k = x.type == json::Value::String ? x.str : std::string(); return k == "m" ? 0 : k == "w" ? 1 : k == "f" ? 2 : k == "e" ? 3 : -1; };
+    auto mode = [] (const json::Value& x) { const auto m = x.strOr (""); return m == "smooth" ? 1 : m == "stepped" ? 2 : 0; };
+    auto arr = [] (const json::Value& a, std::vector<double>& out, size_t lo, size_t hi) {
+        if (! a.isArray() || a.size() < lo || a.size() > hi) return; std::vector<double> t;
+        for (size_t i = 0; i < a.size(); ++i) { if (a[i].type != json::Value::Number || ! std::isfinite (a[i].num)) return; t.push_back (a[i].num); }
+        out = t; };
+    for (size_t k = 0; k < 2; ++k)
+    {
+        const auto& q = X["s"][k]; auto& o = C.s[k]; if (! q.isObject()) continue;
+        o.on = q["on"].type == json::Value::Bool ? q["on"].b : q["on"].truthy();   // !!q.on
+        const auto by = q["by"].strOr ("sound"); o.by = by == "pattern" ? 1 : by == "steps" ? 2 : by == "sound" ? 0 : 3;   // 3: unknown (acts as sound)
+        o.src = q.has ("src") ? key (q["src"]) : 3;
+        o.tgt = q.has ("tgt") ? key (q["tgt"]) : 0;
+        o.lane = q.has ("lane") ? (int) q["lane"].numOr (0) : 4;
+        o.stepLane = q["stepSrc"].strOr ("seq") == "lane";
+        o.amt = q["amt"].orNum (0); o.att = q["att"].orNum (5); o.rel = q["rel"].orNum (180); o.thr = q["thr"].orNum (-30);
+        o.heard = ! (q["heard"].type == json::Value::Bool && ! q["heard"].b);
+        arr (q["curve"], o.curve, 2, 65); o.curveMode = mode (q["curveMode"]);
+        arr (q["stepShape"], o.stepShape, 2, 65); o.stepMode = q.has ("stepMode") ? mode (q["stepMode"]) : 1;
+        o.slen = q["slen"].orNum (1); o.depthSet = q["depthMode"].strOr ("follow") == "set";
+        arr (q["depths"], o.depths, 16, 16);
+    }
+    const auto& D = X["dyn"]; auto& d = C.dyn;
+    if (D.isObject())
+    {
+        d.on = D["on"].truthy();
+        const auto m = D["mode"].strOr ("duck"); d.mode = m == "gate" ? 1 : m == "swell" ? 2 : 0;
+        const auto& f = D["follow"]; const std::string fs = f.type == json::Value::Number ? std::to_string ((int) f.num) : f.strOr ("1");
+        d.follow = fs == "b" ? 3 : fs == "1" ? 1 : fs == "2" ? 2 : 0;
+        d.range = D["range"].orNum (-18); d.att = D["att"].orNum (2); d.hold = D["hold"].orNum (0); if (! D.has ("hold")) d.hold = 40;
+        d.rel = D["rel"].orNum (220); d.look = D["look"].orNum (0); d.knee = D["knee"].orNum (6);
+        const auto sy = D["sync"].strOr ("1/8"); d.sync = sy == "1/16" ? 0.25 : sy == "1/4" ? 1 : sy == "1/2" ? 2 : sy == "1/1" ? 4 : 0.5;
+        d.mix = D["mix"].numOr (1); if (D["mix"].type == json::Value::Null) d.mix = 1;
+        arr (D["shape"], d.shape, 2, 65); d.shapeMode = D.has ("shapeMode") ? mode (D["shapeMode"]) : 1;
+    }
+    return C;
+}
+
 State stateFromJson (const json::Value& v)
 {
     State S; S.present = v.isObject(); if (! S.present) return S;
     S.glideAll = num (v["glideAll"]);
+    S.ct = ctFromJson (v["crosstalk"]);
     S.bendRange = num (v["bendRange"]); S.detune = num (v["detune"]); S.unison = num (v["unison"]); S.bpm = num (v["bpm"]); S.duck = num (v["duck"]); S.duckRel = num (v["duckRel"]); S.duckShape = num (v["duckShape"]); S.duckRate = num (v["duckRate"]);
     { const auto& K = v["comb"]; if (K.isObject()) { S.combOn = true; S.combTune = K["tune"].numOr (0.35); S.combFb = K["fb"].numOr (0.55); S.combMix = K["mix"].numOr (0.35); } }
     { const auto& E = v["envf"]; if (E.isObject()) { S.envOn = true; S.envSens = E["sens"].numOr (0.65); S.envRes = E["res"].numOr (0.48); S.envRange = E["range"].numOr (0.55); } }

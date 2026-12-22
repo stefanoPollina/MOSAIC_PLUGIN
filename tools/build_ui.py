@@ -16,6 +16,10 @@ PATCHES = [
      'if (s === 0x90 && d2 > 0) { bank.noteOn(d1, d2); try { xyAttack(d2); } catch (e) { /* no XY */ } paintKey(d1, true); } '
      'else if (s === 0x80 || (s === 0x90 && d2 === 0)) { bank.noteOff(d1); paintKey(d1, false); } '
      'else if (s === 0xb0 && window.__mosaicCcIn) window.__mosaicCcIn(d1, d2); }; }\n  engine.onMeter = (meter) => {'),
+    # CROSSTALK (trials 106, 109): in the plugin the C++ plays it; the SEQ's steps go there, and its meter comes back
+    ("seqStep(i, t, dur, on, v) { if (node && t != null) node.port.postMessage({ type: 'st', i, t, dur, on, v }); },\n    meter: () => meter,\n    ready: () => !!node,",
+     "seqStep(i, t, dur, on, v) { if (window.MosaicPlugin && window.MosaicPlugin.ctStep) { if (t != null) window.MosaicPlugin.ctStep(i, t, dur, on, v); return; } if (node && t != null) node.port.postMessage({ type: 'st', i, t, dur, on, v }); },\n"
+     "    meter: () => (window.MosaicPlugin && window.MosaicPlugin.ctMeter) || meter,\n    ready: () => !!node || !!window.MosaicPlugin,"),
 ]
 for a, b in PATCHES:
     n = src.count(a)

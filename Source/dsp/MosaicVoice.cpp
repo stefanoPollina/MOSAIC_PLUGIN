@@ -455,6 +455,13 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                     if (ro.d == D_laneElGate) elGo += ro.a;
                 }
             }
+        if (S)   // trials 106, 109: a CROSSTALK slot listening to an LFO lane (its pattern, or its steps) runs that lane into channel 12 + slot
+            for (int k = 0; k < 2; ++k)
+            {
+                const auto& q = S->ct.s[(size_t) k];
+                if (! S->ct.present || ! q.on || ! (q.by == 1 || (q.by == 2 && q.stepLane))) continue;
+                const int g = q.lane; if (g >= 0 && g < 8 && f0n < 160) { f0g[f0n] = g; f0c[f0n] = 12 + k; f0a[f0n] = 1; f0Use[12 + k] = true; f0n++; }
+            }
     }
     if (f0n == 0 && f0Was) { for (auto& b : laneBuf) std::fill (b, b + 128, 0.f); f0Was = false; }
     for (int i = 0; i < frames; ++i)
@@ -578,6 +585,27 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                 }
                 for (int ch = 0; ch < 11; ++ch) laneBuf[ch][i] = (float) (f0o[ch] > 1 ? 1 : f0o[ch] < -1 ? -1 : f0o[ch]);
                 { const double gq = f0o[11] - elGo; laneBuf[11][i] = (float) (gq > 0 ? 0 : gq < -1 ? -1 : gq); }
+                laneBuf[12][i] = (float) f0o[12]; laneBuf[13][i] = (float) f0o[13];   // trial 106: CROSSTALK's pattern lanes (output 3, channels 0-1)
+                if (S->ct.present)   // trial 109: a STEPS slot on a lane: the mark (1 + depth) on the sample each new step starts, and its step number
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        const auto& q = S->ct.s[(size_t) k]; laneBuf[14 + k][i] = 0;
+                        if (! q.on || q.by != 2 || ! q.stepLane) continue;
+                        const int g = q.lane | 0; if (g < 0 || g >= 16) continue;
+                        const double a = sAbs[g]; float v = 0;
+                        if (a != ct9[k])
+                        {
+                            ct9[k] = a; const int sk = sK[g];
+                            const Lfo* c = g < 8 ? (S->hasLfo ? &S->lfo[(size_t) g] : nullptr) : (S->hasLfoB ? &S->lfoB[(size_t) g - 8] : nullptr);
+                            static const SeqStep empty; const SeqStep& st = c && sk < (int) c->seq.steps.size() ? c->seq.steps[(size_t) sk] : empty;
+                            const StepMode md = st.m; const double cv = NUL (st.v, 1);
+                            double d = (md == StepMode::mul || md == StepMode::step || md == StepMode::env) ? std::max (0.0, std::min (1.0, cv)) : 1;
+                            if (q.depthSet && ! q.depths.empty()) { const double dv = q.depths[(size_t) (sk % (int) q.depths.size())]; d = std::max (0.0, std::min (1.0, dv == dv ? dv : 0.0)); }
+                            if (sOk[g] && md != StepMode::off && d > 0) v = (float) (1 + d);
+                            laneBuf[14 + k][i] = (float) sk;
+                        }
+                        laneBuf[12 + k][i] = v;
+                    }
                 f0Was = true;
             }
             if (sT0On && (lyDirty || lyState != S))

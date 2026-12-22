@@ -109,7 +109,10 @@ void BrowserHost::timerCallback()
     if (++n % 2 == 0)
     {
         const auto m = proc.meter(); auto* o = new juce::DynamicObject(); juce::Array<juce::var> sc; for (float v : m.scope) sc.add (v);
-        o->setProperty ("voices", m.voices); o->setProperty ("cpu", m.cpu); o->setProperty ("scope", sc); emit ("meter", juce::var (o));
+        o->setProperty ("voices", m.voices); o->setProperty ("cpu", m.cpu); o->setProperty ("scope", sc);
+        if (m.ct) { auto* c = new juce::DynamicObject(); juce::Array<juce::var> k, r, i; for (int j = 0; j < 2; ++j) { k.add (m.ctK[j]); r.add (m.ctR[j]); i.add (m.ctI[j]); }
+                    c->setProperty ("k", k); c->setProperty ("r", r); c->setProperty ("i", i); o->setProperty ("ct", juce::var (c)); }   // CROSSTALK's meter for its slots
+        emit ("meter", juce::var (o));
     }
     // the MOD matrix's routes to the page's settings (macros, TABLE knobs): the newest voice's sums
     { MosaicProcessor::MxPage m; if (proc.takeMx (m)) { auto* o = new juce::DynamicObject(); juce::Array<juce::var> mac, x; for (double v : m.mac) mac.add (v); for (double v : m.x) x.add (v);

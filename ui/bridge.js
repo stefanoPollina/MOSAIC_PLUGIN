@@ -323,10 +323,12 @@
       setGate(value, time) { send({ type: 'gate', value: Math.max(0, Math.min(1, value)), time: time == null ? now() : Math.max(time, now()), cancel: time == null }); }
     }
     const e = new PluginEngine();
-    J.addEventListener('meter', (m) => { if (e.onMeter) e.onMeter({ voices: m.voices, cpu: m.cpu, scope: Float32Array.from(m.scope || []) }); });
+    J.addEventListener('meter', (m) => { if (m.ct) MP.ctMeter = m.ct; if (e.onMeter) e.onMeter({ voices: m.voices, cpu: m.cpu, scope: Float32Array.from(m.scope || []) }); });
     // the MOD matrix's routes to the page's own settings (performance macros; TABLE M1-M4, CUTOFF, RES, LEVEL): the C++ voices' sums
     J.addEventListener('mx', (m) => { try { if (window.__mxMac) window.__mxMac({ live: !!m.live, mac: m.mac || [0, 0, 0, 0] }); if (window.__xiX) window.__xiX({ live: !!m.live, x: m.x || null }); } catch (err) { console.error('mx', err); } });
     MP.engine = e;
+    // CROSSTALK (trials 106, 109): the SEQ's steps, with the time each plays, go to the plugin's crosstalk
+    MP.ctStep = (i, t, dur, on, v) => send({ type: 'ctstep', i, t, dur: dur > 0 ? dur : undefined, on: !!on, v: +v || 0 });
     return e;
   };
 

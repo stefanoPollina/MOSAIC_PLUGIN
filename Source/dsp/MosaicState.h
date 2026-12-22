@@ -67,8 +67,27 @@ struct Lfo
 struct ModSlot { bool present = false; double amount = NaN; ModSrc src; int dest = D_none; int target = 0; };   // target: 0 skip, 1 A, 2 B, 3 both
 struct USeq { bool present = false, on = false, retrig = false; std::vector<int> grid; bool hasGrid = false; double beats = 0.25, steps = NaN, xfade = NaN; };
 
+// CROSSTALK (trials 106, 109): two slots (one engine's sound, an LFO lane's pattern, or exact steps shape another engine's level) and DYNAMICS.
+// Engines: 0 m (Mosaic), 1 w (wave), 2 f (formula), 3 e (Resonant), -1 none. As the page's sane(): defaults for everything missing.
+struct CtSlot
+{
+    bool on = false; int by = 0; int src = 3, lane = 4, tgt = 0; bool stepLane = false;   // by: 0 sound, 1 pattern, 2 steps; stepLane: steps from an LFO lane (else the SEQ)
+    double amt = 0, att = 5, rel = 180, thr = -30; bool heard = true;
+    std::vector<double> curve { 0, 0.25, 0.5, 0.75, 1 }; int curveMode = 0;   // modes: 0 straight, 1 smooth, 2 stepped
+    std::vector<double> stepShape { 1, 0.96, 0.88, 0.76, 0.62, 0.49, 0.37, 0.27, 0.19, 0.13, 0.08, 0.05, 0.03, 0.02, 0.01, 0, 0 }; int stepMode = 1;
+    double slen = 1; bool depthSet = false; std::vector<double> depths = std::vector<double> (16, 1.0);
+};
+struct CtDyn
+{
+    bool on = false; int mode = 0; int follow = 1;   // mode: 0 duck, 1 gate, 2 swell; follow: 1, 2 or 3 (both)
+    double range = -18, att = 2, hold = 40, rel = 220, look = 0, knee = 6, sync = 0.5, mix = 1;   // sync in beats
+    std::vector<double> shape { 0, 0.06, 0.22, 0.42, 0.62, 0.8, 0.92, 0.98, 1 }; int shapeMode = 1;
+};
+struct CtConf { bool present = false; std::array<CtSlot, 2> s {}; CtDyn dyn {}; };
+
 struct State
 {
+    CtConf ct;   // state.crosstalk
     bool present = false;
     double glideAll = NaN;   // trial 75: GLIDE for every step lane
     double bendRange = NaN, detune = NaN, unison = NaN, bpm = NaN, duck = NaN, duckRel = NaN, duckShape = NaN, duckRate = NaN;

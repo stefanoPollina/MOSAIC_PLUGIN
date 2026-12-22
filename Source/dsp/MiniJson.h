@@ -27,6 +27,7 @@ struct Value
     }
     const Value& operator[] (size_t i) const { static const Value none; return type == Array && i < arr.size() ? arr[i] : none; }
     size_t size() const { return type == Array ? arr.size() : 0; }
+    bool has (const std::string& k) const { return type == Object && obj.count (k) > 0; }
     // JavaScript truthiness, and the two ways the prototype reads a number:
     bool truthy() const { return type == Bool ? b : type == Number ? (num != 0 && num == num) : type == String ? ! str.empty() : type == Null ? false : true; }
     double numOr (double d) const { return type == Number ? num : type == Bool ? (b ? 1 : 0) : d; }   // x == null ? d : x  (also for missing)

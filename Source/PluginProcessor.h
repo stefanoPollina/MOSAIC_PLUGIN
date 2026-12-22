@@ -8,6 +8,7 @@
 #include "dsp/MosaicFx.h"
 #include "dsp/MosaicState.h"
 #include "dsp/MosaicVoice.h"
+#include "dsp/Crosstalk.h"
 #include "dsp/TableEngine.h"
 #include "formula/FormulaHost.h"
 #include "elements/ElementsHost.h"
@@ -75,7 +76,7 @@ public:
     void applyFullState (const juce::String& json);      // a whole Mosaic state (a saved project): the engines take it without the page
 
     // ---- to the page (read by the BrowserHost timer, message thread) ----
-    struct Meter { int voices = 0; float cpu = 0; std::array<float, 160> scope {}; };
+    struct Meter { int voices = 0; float cpu = 0; std::array<float, 160> scope {}; bool ct = false; double ctK[2] {}, ctR[2] { 1, 1 }; int ctI[2] { -1, -1 }; };   // ct: CROSSTALK's meter (the page's MosaicCT.meter())
     Meter meter() const;
     // the MOD matrix's routes to the page's settings (performance macros, TABLE M1-M4 / CUTOFF / RES / LEVEL): the newest voice's sums
     struct MxPage { bool fresh = false, live = false; double mac[4] {}, x[mosaic::XI_N] {}; };
@@ -96,6 +97,7 @@ public:
 private:
     // ---- the engines (audio thread) ----
     double sr = 48000; mosaic::VoiceEngine voice; mosaic::MosaicFx fx; mosaic::TableEngine table; mosaic::FormulaHost formula; mosaic::ElementsHost elements; mosaic::orb::Mixer orbMix;
+    mosaic::Crosstalk ct;   // trials 106, 109: one engine shapes another's level
     std::shared_ptr<mosaic::wt::Bank> wtBank;
 
     // parsed state, handed from the message thread to the audio thread
@@ -113,7 +115,7 @@ private:
     std::map<int, std::shared_ptr<mosaic::TableWaves>> lastMotion;
 
     // timed messages, message thread → audio thread
-    struct Msg { enum Kind : uint8_t { On, Off, Bend, Mod, Sustain, Panic, Gate, Clock, RecStart, RecStop } kind = On;
+    struct Msg { enum Kind : uint8_t { On, Off, Bend, Mod, Sustain, Panic, Gate, Clock, RecStart, RecStop, CtStep } kind = On;
                  uint64_t id = 0; uint32_t tableId = 0; int note = 60; double vel = 100, glide = 0, value = 0, time = 0, t2 = 0; int layer = 0; bool legato = false, on = false, cancel = false; };
     static constexpr int QN = 4096; std::array<Msg, QN> q; juce::AbstractFifo fifo { QN };
     void push (const Msg& m);

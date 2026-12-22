@@ -123,6 +123,7 @@ public:
     bool laneFxLive (int ch) const { return f0n > 0 && f0Use[ch]; }
 private:
     float laneBuf[LANES][128] {}; const State* f0St = nullptr; int f0n = 0, f0g[160] {}, f0c[160] {}; double f0a[160] {}; bool f0Use[LANES] {};
+    double ct9[2] { -1, -1 };   // trial 109: the lane step each CROSSTALK slot last marked
     double elGo = 0, f0S[16] {}, f0V[16] {}, f0o[LANES] {}; int f0N[16] {}, f0K = 0; bool f0Was = false;
     uint8_t cf[16] {};
     double sAbs[16]; int sK[16] {}; uint8_t sOk[16] {}; double sRand[16] {}, sCoef[16], sFrac[16] {};
