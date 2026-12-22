@@ -38,6 +38,8 @@ int destOf (const json::Value& v)
     if (s == "pitch") return D_pitch; if (s == "cutoff") return D_cutoff; if (s == "res") return D_res; if (s == "pwm") return D_pwm;
     if (s == "fm") return D_fm; if (s == "pan") return D_pan; if (s == "osc1") return D_osc1; if (s == "osc2") return D_osc2; if (s == "osc3") return D_osc3;
     if (s == "gate") return D_gate; if (s == "drip") return D_drip; if (s == "off") return D_off;
+    static const char* lanes[] = { "fxecho", "fxverb", "fxphase", "fxdub", "elForce", "elVowel", "elAir", "elGrowl", "elTongue", "elGlottis", "elTension", "elGate" };
+    for (int i = 0; i < 12; ++i) if (s == lanes[i]) return D_lane0 + i;
     static const char* mx[] = { "wtscan", "enva", "envd", "envs", "envr", "fena", "fend", "fens", "fenr", "mac1", "mac2", "mac3", "mac4",
                                 "elforce", "elpos", "eldamp", "elwater", "elcut", "elreso", "elmat", "elsize", "eldecay", "elbeat", "wtm1", "wtm2", "wtm3", "wtm4", "wtcut", "wtres", "wtlevel" };
     for (int i = 0; i < (int) (sizeof mx / sizeof mx[0]); ++i) if (s == mx[i]) return D_wtscan + i;

@@ -114,6 +114,16 @@ private:
     double sT0[16] {}; bool sT0On = false, fsAny = false, lyDirty = true; FiltType fsO[2] { FiltType::missing, FiltType::missing };
     struct PlLock { int g = -1; const SeqStep* st = nullptr; } plO[2];
     Layer lyO[2]; bool lyUse[2] {}; const State* lyState = nullptr;
+public:
+    // trials 80/87/106: the lanes the page's worklet sends out of its other outputs, one value per sample:
+    // 0-3 FX (echo, reverb, phaser, dub throw), 4-10 Resonant (force .. tension), 11 Resonant's gate, 12-13 CROSSTALK keys, 14-15 their step numbers
+    enum { LANES = 16 };
+    const float* lane (int ch) const { return laneBuf[ch]; }
+    bool lanesLive() const { return f0n > 0; }
+    bool laneFxLive (int ch) const { return f0n > 0 && f0Use[ch]; }
+private:
+    float laneBuf[LANES][128] {}; const State* f0St = nullptr; int f0n = 0, f0g[160] {}, f0c[160] {}; double f0a[160] {}; bool f0Use[LANES] {};
+    double elGo = 0, f0S[16] {}, f0V[16] {}, f0o[LANES] {}; int f0N[16] {}, f0K = 0; bool f0Was = false;
     uint8_t cf[16] {};
     double sAbs[16]; int sK[16] {}; uint8_t sOk[16] {}; double sRand[16] {}, sCoef[16], sFrac[16] {};
 };

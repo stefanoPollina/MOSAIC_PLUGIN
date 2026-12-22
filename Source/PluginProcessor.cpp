@@ -364,6 +364,7 @@ void MosaicProcessor::renderQuantum()
         const bool mosaicOn = ! (table.replaces() || formula.replaces() || elements.replaces());
         orbMix.process (in, din, L, R, dL, dR, 128, now, mosaicOn);
     }
+    for (int k = 0; k < 4; ++k) fx.laneFx[k] = voice.laneFxLive (k) ? voice.lane (k) : nullptr;   // trial 80: lanes to the FX bus
     fx.masterAddL = dL; fx.masterAddR = dR;
     fx.process (L, R, 128, now);
     const size_t mask = ringL.size() - 1;

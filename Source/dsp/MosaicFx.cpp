@@ -388,16 +388,17 @@ void MosaicFx::process (float* L, float* R, int n, double now)
     };
     auto dw = [] (const wa::Param& dry, const wa::Param& wet) { return at (dry, 1) && at (wet, 0); };
     const bool sDrive = nap (napDrive, dw (driveDry, driveWet), 0.1, [this] { drive.reset(); });
-    const bool sPhaser = nap (napPhaser, dw (phaserDry, phaserWet), 0.1, [this] { for (auto& s : stages) s.reset(); });
+    const float* const lnE = laneFx[0]; const float* const lnR = laneFx[1]; const float* const lnP = laneFx[2]; const float* const lnD = laneFx[3];
+    const bool sPhaser = nap (napPhaser, dw (phaserDry, phaserWet) && ! lnP, 0.1, [this] { for (auto& s : stages) s.reset(); });
     // the delay and the multi-band echoes always run (they are cheap, and switching them on then repeats what was just played)
     constexpr bool sDelay = false, sMulti = false;
     const bool sShimmer = nap (napShimmer, ! liveShimmer.on, 0.1, [this] { shimmerFilter.reset(); });
     const bool sAir = nap (napAir, ! liveAir.on, 0.5, [this] { for (auto& t : airTap) t.clear(); airHp.reset(); airLp.reset(); });
-    const bool sReverb = nap (napReverb, at (reverbWet, 0) && sAir, reverbSeconds + 0.5, [this] { conv.reset(); rvHp.reset(); rvLp.reset(); });
+    const bool sReverb = nap (napReverb, at (reverbWet, 0) && ! lnR && sAir, reverbSeconds + 0.5, [this] { conv.reset(); rvHp.reset(); rvLp.reset(); });
     const bool sBus = nap (napBus, dw (busDry, busWet), 6, [this] { djLp.reset(); djHp.reset(); chHp.reset(); chDelay.clear(); ppHp.reset(); ppLp.reset(); ppL.clear(); ppR.clear(); ppLoop.clear(); });
     const bool sFs = nap (napFs, dw (fsDryG, fsWetG) && at (fsFbG, 0), 1, [this] { for (int k = 0; k < 4; ++k) { hilI[k] = HilSec { hilI[k].a2 }; hilQ[k] = HilSec { hilQ[k].a2 }; } hilDelay[0] = hilDelay[1] = 0; fsFbDelay.clear(); fsLoop.clear(); fsFbLp.reset(); });
     const bool sLofi = nap (napLofi, dw (lfDryG, lfWetG), 0.1, [this] { lfLp.reset(); });
-    const bool sDub = nap (napDub, at (dubSendG, 0) && at (dubWetG, 0) && at (dubFbG, 0), 6, [this] { dubD.clear(); dubLoop.clear(); dubHp.reset(); dubLp.reset(); });
+    const bool sDub = nap (napDub, at (dubSendG, 0) && at (dubWetG, 0) && at (dubFbG, 0) && ! lnD, 6, [this] { dubD.clear(); dubLoop.clear(); dubHp.reset(); dubLp.reset(); });
     const bool sSpring = nap (napSpring, at (spSendG, 0) && at (spWetG, 0) && at (spFbG, 0), 4, [this] { spHp.reset(); for (auto& a : spAp) a.reset(); spLp.reset(); spDamp.reset(); spD.clear(); spLoop.clear(); });
     const bool sEns = nap (napEns, dw (enDryG, enWetG), 0.1, [this] { enD.clear(); enLp.reset(); });
     const bool sRot = nap (napRot, dw (rotDryG, rotWetG), 0.1, [this] { rotD.clear(); rotLp.reset(); });
@@ -451,7 +452,7 @@ void MosaicFx::process (float* L, float* R, int n, double now)
         const double prate = phaseRate.next(), pdepth = phaseDepth.next();
         const double lfo = sPhaser ? 0 : std::sin (2 * wa::PI * phasePh); phasePh += prate / sr; phasePh -= std::floor (phasePh);
         const double depthOut = lfo * pdepth;
-        const float pd = (float) phaserDry.next(), pw = (float) phaserWet.next();
+        const float pd = (float) phaserDry.next(), pw = (float) phaserWet.next() + (lnP ? 0.6f * lnP[i] : 0.f);
         float ps[2] = { ds[0], ds[1] };
         if (! sPhaser)
         {
@@ -459,7 +460,7 @@ void MosaicFx::process (float* L, float* R, int n, double now)
             for (int c = 0; c < 2; ++c) { float y = ds[c]; for (auto& s : stages) y = s.tick (c, y); ps[c] = ds[c] * pd + y * pw; }
         }
         // delay
-        const double dT[2] = { tDelay.L[i], tDelay.R[i] }; const float dFb = (float) delayFb.next(), dWet = (float) delayWet.next(), dDry = (float) delayDry.next();
+        const double dT[2] = { tDelay.L[i], tDelay.R[i] }; const float dFb = (float) delayFb.next(), dWet = (float) delayWet.next() + (lnE ? 0.6f * lnE[i] : 0.f), dDry = (float) delayDry.next();
         float pre[2] = { ps[0], ps[1] };
         if (! sDelay)
         {
@@ -516,7 +517,7 @@ void MosaicFx::process (float* L, float* R, int n, double now)
     for (int i = 0; i < n; ++i)
     {
         const float rv[2] = { revBuf.getSample (0, i), revBuf.getSample (1, i) };
-        const float rw = (float) reverbWet.next(), aD = (float) airDirect.next();
+        const float rw = (float) reverbWet.next() + (lnR ? 0.6f * lnR[i] : 0.f), aD = (float) airDirect.next();
         // AIR: the reverb tail through low/high cut into the swept taps (written now, read next quantum)
         if (! sAir)
         {
@@ -592,7 +593,7 @@ void MosaicFx::process (float* L, float* R, int n, double now)
             if (! sLofi) { lfLp.coeffs (lfF, 0.85); for (int c = 0; c < 2; ++c) { const float wv = lfLp.tick (c, wa::shapeCurve (lfCurve, o[c])); o[c] = o[c] * ld + wv * lw; } }
         }
         {   // DUB SPACE ECHO
-            const float ds = (float) dubSendG.next(), dwet = (float) dubWetG.next(), dg = (float) dubFbG.next(); const double tl = dubTL.next(), tr = dubTR.next();
+            const float ds = (float) dubSendG.next() + (lnD ? lnD[i] : 0.f), dwet = (float) dubWetG.next() + (lnD ? 0.5f * lnD[i] : 0.f), dg = (float) dubFbG.next(); const double tl = dubTL.next(), tr = dubTR.next();
             if (! sDub)
             {
                 dubHp.coeffs (210, 1); dubLp.coeffs (1850, 1);

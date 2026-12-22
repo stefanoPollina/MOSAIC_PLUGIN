@@ -32,6 +32,8 @@ enum Dest : int { D_none = 0, D_pitch = 40, D_cutoff, D_res, D_pwm, D_fm, D_pan,
 //   D_wtscan: TABLE's scan · D_env0+0..7: amp then filter A D S R (per voice, live) · D_mac0+0..3: the performance macros
 //   D_xi0+0..9: Elements FORCE POSITION DAMP WATER CUTOFF RESO MATERIAL SIZE DECAY BEAT · D_xi0+10..16: TABLE M1-M4, CUTOFF, RES, LEVEL
 enum MxDest : int { D_wtscan = 60, D_env0 = 61, D_mac0 = 69, D_xi0 = 73, D_mxEnd = 90 };
+// trial 80: lanes to the FX bus (FX · Echo, Reverb, Phaser, Dub throw); trial 87: lanes to Resonant Elements (ELEM · Force .. Gate)
+enum LaneDest : int { D_lane0 = 110, D_laneFx = 110, D_laneEl = 114, D_laneElGate = 121, D_laneEnd = 122 };
 constexpr int XI_N = 17, XI_EL = 10;
 // sources beside them: 20 = TABLE scan, 21 = TABLE MOTION, 22 = Elements' level
 

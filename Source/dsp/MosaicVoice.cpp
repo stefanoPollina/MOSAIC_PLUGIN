@@ -440,6 +440,23 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
     auto fgCoef = [this, sr] (int o, double f, double q) { const double w0 = 2 * 3.141592653589793 * std::min (f, sr * 0.45) / sr, cs = std::cos (w0), al = std::sin (w0) / (2 * q), a0 = 1 + al;
                                                        fgC[o] = (1 - cs) / 2 / a0; fgC[o + 1] = (1 - cs) / a0; fgC[o + 2] = (1 - cs) / 2 / a0; fgC[o + 3] = -2 * cs / a0; fgC[o + 4] = (1 - al) / a0; };
     auto fgTick = [this] (int o, int zo, double x) { const double y = fgC[o] * x + fgZ[zo]; fgZ[zo] = fgC[o + 1] * x - fgC[o + 3] * y + fgZ[zo + 1]; fgZ[zo + 1] = fgC[o + 2] * x - fgC[o + 4] * y; return y; };
+    if (S != f0St)
+    {   // trial 80 (and 87): the lanes routed out of the voice, compiled when the state changes
+        f0St = S; f0n = 0; elGo = 0; std::fill (std::begin (f0Use), std::end (f0Use), false);
+        if (S)
+            for (int g = 0; g < 16; ++g)
+            {
+                const Lfo* c = g < 8 ? (S->hasLfo && S->lfo[(size_t) g].present ? &S->lfo[(size_t) g] : nullptr) : (S->hasLfoB && S->lfoB[(size_t) g - 8].present ? &S->lfoB[(size_t) g - 8] : nullptr);
+                if (! c || ! c->hasRoutes) continue;
+                for (const auto& ro : c->routes)
+                {
+                    if (! (ro.a != 0 && ro.a == ro.a) || ro.d < D_lane0 || ro.d >= D_laneEnd) continue;
+                    if (f0n < 160) { f0g[f0n] = g; f0c[f0n] = ro.d - D_lane0; f0a[f0n] = ro.a; f0Use[ro.d - D_lane0] = true; f0n++; }
+                    if (ro.d == D_laneElGate) elGo += ro.a;
+                }
+            }
+    }
+    if (f0n == 0 && f0Was) { for (auto& b : laneBuf) std::fill (b, b + 128, 0.f); f0Was = false; }
     for (int i = 0; i < frames; ++i)
     {
         const double t = now + i / sr;
@@ -530,6 +547,39 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                 }
             }
             const bool l8On = matUse > 3 || anyCf != 0;
+            if (f0n > 0)
+            {   // the lanes' own values (one per lane, not per voice), as the page's worklet computes them for its outputs
+                std::fill (std::begin (f0o), std::end (f0o), 0.0); const int K = ++f0K;
+                for (int z = 0; z < f0n; ++z)
+                {
+                    const int g = f0g[z];
+                    if (f0N[g] != K)
+                    {
+                        f0N[g] = K;
+                        const Lfo* c = g < 8 ? &S->lfo[(size_t) g] : &S->lfoB[(size_t) g - 8];
+                        const double ph = (t - l8anchor) * OR (c->rate, 1);
+                        const double wv = (lfoSample (c->wave != LfoWave::missing ? c->wave : LfoWave::sine, ph - std::floor (ph), 0, OR (c->morph, 0), OR (c->fold, 0)) + 1) * 0.5;
+                        if (cf[g] & 16)
+                        {
+                            const LfoSeq& q = c->seq; static const SeqStep empty;
+                            const SeqStep& st = sK[g] < (int) q.steps.size() ? q.steps[(size_t) sK[g]] : empty;
+                            const StepMode md = st.m; const double v = NUL (st.v, 1); double y = 0;
+                            if (! sOk[g] || md == StepMode::off) y = 0;
+                            else if (md == StepMode::step) y = v;
+                            else if (md == StepMode::env && sT0On) { const double ea = q.ea > 0 ? q.ea : 0.003, ed = q.ed > 0 ? q.ed : 0.18, el = t - sT0[g]; y = v * (el < ea ? el / ea : std::exp (-4.6 * (el - ea) / ed)); }
+                            else if (md == StepMode::wave || md == StepMode::mul) y = md == StepMode::mul ? wv * v : wv;
+                            else y = (sRand[g] + 1) * 0.5;
+                            const double cfo = sCoef[g]; f0S[g] = cfo >= 1 ? y : f0S[g] + (y - f0S[g]) * cfo;
+                        }
+                        else f0S[g] = wv;
+                        f0V[g] = f0S[g];
+                    }
+                    f0o[f0c[z]] += f0a[z] * f0V[g];
+                }
+                for (int ch = 0; ch < 11; ++ch) laneBuf[ch][i] = (float) (f0o[ch] > 1 ? 1 : f0o[ch] < -1 ? -1 : f0o[ch]);
+                { const double gq = f0o[11] - elGo; laneBuf[11][i] = (float) (gq > 0 ? 0 : gq < -1 ? -1 : gq); }
+                f0Was = true;
+            }
             if (sT0On && (lyDirty || lyState != S))
             {   // trials 77-78: the layers as the lane steps have them (filter type switched, settings locked)
                 if (lyState != S)

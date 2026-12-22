@@ -56,4 +56,4 @@ async def main():
       if d >= 1e-4: bad.append(name)
       print(f'{tag} {name[:34]:34} peak {pk:6.3f}  max diff {d:.2e}' + (f'  first at sample {first//2} ({"L" if first%2==0 else "R"})' if first is not None else ''))
     print(f'\n{len(names)-len(bad)}/{len(names)} identical (worst {worst:.2e})'); await b.close()
-asyncio.run(main())
+if __name__ == "__main__": asyncio.run(main())
