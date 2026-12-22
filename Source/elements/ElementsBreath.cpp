@@ -49,6 +49,11 @@ constexpr int BA_PENTA[6] = { 0, 3, 5, 7, 10, 12 };
 inline double baDeg (double j) { return 12 * std::floor (j / 5) + BA_PENTA[(((int) std::fmod (j, 5.0)) + 5) % 5]; }
 inline double baZ (double x) { return x < 1e-15 && x > -1e-15 ? 0 : x; }
 constexpr double BA_VOWELS[5][2] = { { 320, 800 }, { 500, 1000 }, { 750, 1250 }, { 500, 1800 }, { 300, 2300 } };
+// THE CHAMBER (trial 85): the five mouths' areas (cm2, glottis .. lips) for oo oh ah eh ee, their formants, and the tube's constants
+constexpr double WG_V[5][12] = { { 2.0, 3.0, 4.8, 6.0, 4.5, 1.2, 1.5, 2.8, 4.5, 5.2, 2.2, 1.4 }, { 1.8, 1.5, 1.2, 1.8, 2.5, 1.6, 2.2, 3.8, 5.5, 6.5, 4.0, 2.5 },
+    { 1.6, 1.2, 1.0, 1.4, 2.8, 4.5, 6.2, 7.5, 8.2, 8.5, 7.8, 6.5 }, { 1.8, 2.5, 3.8, 4.5, 4.0, 2.6, 1.8, 1.5, 2.2, 3.5, 4.2, 4.5 }, { 2.0, 4.5, 6.5, 7.5, 6.0, 2.2, 0.9, 0.6, 0.8, 1.8, 2.8, 3.2 } };
+constexpr double WG_F[5][2] = { { 320, 800 }, { 500, 1000 }, { 750, 1250 }, { 500, 1800 }, { 300, 2300 } };
+constexpr int WG_MAX = 64; constexpr double WG_AB = 7, WG_MZ = 0.4, WG_LOOP = 0.125, WG_OG = 3, WG_BELL = 650, WG_BODY = 0.35;
 inline double clampd (double v, double a, double b) { return v < a ? a : v > b ? b : v; }
 }
 
@@ -81,7 +86,7 @@ void Core::baInit (Voice& v, const Instrument& I)
     if (P.mouth && (double) t - mSyncT > 2 * sr) mBeat = 0;   // no SEQ clock: the phrase starts on the note
 }
 
-void Core::baOn (uint64_t id, int note, double vel)
+void Core::baOn0 (uint64_t id, int note, double vel)
 {
     const auto& I = instruments()[(size_t) P.inst]; const double v01 = clampd (vel / 127, 0, 1);
     int k = 0; for (int i = 0; i < baN; ++i) if (baIds[(size_t) i] != id) { baIds[(size_t) k] = baIds[(size_t) i]; baNotes[(size_t) k] = baNotes[(size_t) i]; baInst[(size_t) k] = baInst[(size_t) i]; ++k; }
@@ -100,7 +105,7 @@ void Core::baOn (uint64_t id, int note, double vel)
     v.held = true;
 }
 
-bool Core::baOff (uint64_t id)
+bool Core::baOff0 (uint64_t id)
 {
     int at = -1; for (int i = 0; i < baN; ++i) if (baIds[(size_t) i] == id) { at = i; break; }
     if (at >= 0) { for (int i = at + 1; i < baN; ++i) { baIds[(size_t) i - 1] = baIds[(size_t) i]; baNotes[(size_t) i - 1] = baNotes[(size_t) i]; baInst[(size_t) i - 1] = baInst[(size_t) i]; } --baN; baIds[(size_t) baN] = 0; baInst[(size_t) baN] = -1; }
@@ -116,7 +121,7 @@ bool Core::baOff (uint64_t id)
     return at >= 0 || any;
 }
 
-void Core::baControl (Voice& v, const Instrument& I)
+void Core::baControl0 (Voice& v, const Instrument& I)
 {
     const auto& A = I.ba; const double dt = 32 / sr; const bool air = A.kind == 0; const int Lb = (int) v.bb.size();
     const double t = (double) v.gT / sr, T = 4 * baExp2 (-3 * P.rate); const int ex = v.excite;
@@ -128,6 +133,7 @@ void Core::baControl (Voice& v, const Instrument& I)
         v.pph += dt * 0.6 * baExp2 (3 * P.rate); v.pph -= std::floor (v.pph);
         if (air) { const double h = 0.5 - 0.5 * baCos (BA_TAU * v.pph); g = 0.45 + 0.55 * h * h; }
         else g = 0.82 + 0.3 * (v.pph < 0.2 ? baSin (BA_PI * v.pph / 0.2) : 0) - 0.14 * (v.pph > 0.6 ? baSin (BA_PI * (v.pph - 0.6) / 0.4) : 0);
+        if (! air && P.mouth && P.mN > 0) g = 0.92;   // trial 83: a phrase plays: it does the breathing
     }
     else if (ex == Cascade) g = 1 + 1.4 * baExp (-t / (0.12 + 0.45 * (1 - P.rate)));
     const double base = (0.15 + 0.85 * P.force) * (0.4 + 0.6 * v.vel);
@@ -198,6 +204,7 @@ void Core::baRender (Voice& v, float* L, float* R, int off, int n)
     const double atk = 1 - baExp (-1 / (0.012 * sr)), rel = 1 - baExp (-1 / ((0.03 + 0.3 * (1 - P.damp)) * sr)), sm = 1 - baExp (-1 / (0.004 * sr));
     const double G = I.gain * A.out * 0.25; const int nb = A.nbell;
     uint32_t rg = v.vrng; double peak = 0; mG0 = v.gT;
+    const double tmG = baTan (BA_PI * 2400 / sr), tmK = 1.41421356, tmH = 1 / (1 + tmK * tmG + tmG * tmG), tmA = 1 - baExp (-1 / (0.0008 * sr)), tmR = 1 - baExp (-1 / (0.06 * sr));
     for (int i = 0; i < n; ++i)
     {
         if (v.tick == 0) baControl (v, I);
@@ -224,14 +231,35 @@ void Core::baRender (Voice& v, float* L, float* R, int off, int n)
             const double gm = v.growl > 0 ? v.growl * (0.5 * baSin (v.gph) + 0.6 * v.nl) : 0;
             const double pm2 = B * A.pmax * (1 + gm) + v.turb * B * v.nl;
             const double pr = baRead (bb, Lb, wp, v.D - 1);
-            const double yl = v.lb1 * v.y1 - v.lb2 * v.y2 + v.gk * (pm2 - v.pb); v.y2 = v.y1; v.y1 = yl;
-            double h = A.h0 + yl; if (h < 0) h = 0; else if (h > 1) h = 1;
-            const double q = pm2 - pr, zh = A.Z * h, su = (-zh + std::sqrt (zh * zh + 4 * (q >= 0 ? q : -q))) / 2;
-            v.pb = pr + A.Z * (q >= 0 ? h * su : -h * su);
+            if (v.wgOn)   // TRACT (trial 85): the mouth is a tube; the lips see Z bore + Z mouth in series
+            {
+                double* F = v.wgFw[(size_t) v.wgPar].data(); double* NF = v.wgFw[(size_t) (v.wgPar ^ 1)].data();
+                double* Bw = v.wgBw[(size_t) v.wgPar].data(); double* NB = v.wgBw[(size_t) (v.wgPar ^ 1)].data();
+                const double* rr = v.wgR.data(); const int N = v.wgN; const double Zm = v.wgZm;
+                const double pmp = F[N - 1];
+                const double yl = v.lb1 * v.y1 - v.lb2 * v.y2 + v.gk * (v.wgPm - v.pb); v.y2 = v.y1; v.y1 = yl;
+                double h = A.h0 + yl; if (h < 0) h = 0; else if (h > 1) h = 1;
+                const double dv = 2 * pmp - pm2; v.wgDl += (dv - v.wgDl) * v.wgDc; const double dh = dv - v.wgDl, Zl = Zm * WG_LOOP, pme = pm2 + 0.6 * WG_LOOP * dh;
+                const double q = pme - pr, zh = (A.Z + Zl) * h, su = (-zh + std::sqrt (zh * zh + 4 * (q >= 0 ? q : -q))) / 2, U = q >= 0 ? h * su : -h * su;
+                v.pb = pr + A.Z * U; v.wgPm = pm2 - Zl * U;
+                v.wgD2 += (dh - v.wgD2) * v.wgDc; v.wgD3 += (dh - v.wgD2 - v.wgD3) * v.wgDc; v.wgOut = -WG_OG * A.Z / (A.Z + Zm) * (dh - v.wgD2 - v.wgD3);
+                const double gx = Bw[0] - 0.5 * pm2; v.wgGl += (gx - v.wgGl) * v.wgGc; NF[0] = 0.5 * pm2 - v.wgGl + v.wgRg * (gx - v.wgGl);
+                for (int k = 0; k < N - 1; ++k) { const double w = rr[k] * (F[k] - Bw[k + 1]); NF[k + 1] = F[k] + w; NB[k] = Bw[k + 1] + w; }
+                NB[N - 1] = pmp - Zm * U;
+                v.wgPar ^= 1;
+            }
+            else
+            {
+                const double yl = v.lb1 * v.y1 - v.lb2 * v.y2 + v.gk * (pm2 - v.pb); v.y2 = v.y1; v.y1 = yl;
+                double h = A.h0 + yl; if (h < 0) h = 0; else if (h > 1) h = 1;
+                const double q = pm2 - pr, zh = A.Z * h, su = (-zh + std::sqrt (zh * zh + 4 * (q >= 0 ? q : -q))) / 2;
+                v.pb = pr + A.Z * (q >= 0 ? h * su : -h * su);
+            }
             v.lp += v.a * (v.pb - v.lp); bb[(size_t) wi] = -v.g * v.lp;
             s = v.pb;
-            v.rx += (s - v.rx) * v.hr; o = (s - v.rx) * 2 + 0.25 * s;
-            if (A.mouth)
+            if (v.wgOn) { const double so = s - v.g * v.lp + v.wgOut; v.rx += (s - v.rx) * v.hr; o = WG_BODY * ((s - v.rx) * 2 + 0.25 * s) + 2 * so; }
+            else { v.rx += (s - v.rx) * v.hr; o = (s - v.rx) * 2 + 0.25 * s; }
+            if (A.mouth && ! v.wgOn)
             {
                 double x3 = o - v.fa2, x1 = v.fA1 * v.fa1 + v.fA2 * x3, x2 = v.fa2 + v.fA2 * v.fa1 + v.fA3 * x3; v.fa1 = 2 * x1 - v.fa1; v.fa2 = 2 * x2 - v.fa2; const double f1o = x1;
                 x3 = o - v.fb2; x1 = v.fB1 * v.fb1 + v.fB2 * x3; x2 = v.fb2 + v.fB2 * v.fb1 + v.fB3 * x3; v.fb1 = 2 * x1 - v.fb1; v.fb2 = 2 * x2 - v.fb2;
@@ -263,6 +291,16 @@ void Core::baRender (Voice& v, float* L, float* R, int off, int n)
         }
         const double d = o - v.dx + (1 - 2 * BA_PI * 12 / sr) * v.dy; v.dx = o; v.dy = d;
         double y = d * G;
+        if (! air)   // trial 83: the lip instruments' de-harsh (a split-band tamer at 2.4 kHz), then a soft ceiling
+        {
+            const double hp = (y - (tmK + tmG) * v.tm1 - v.tm2) * tmH, bp = tmG * hp + v.tm1; v.tm1 = tmG * hp + bp; const double lp = tmG * bp + v.tm2; v.tm2 = tmG * bp + lp;
+            const double ah = hp < 0 ? -hp : hp, aa = y < 0 ? -y : y; v.tmEh += (ah - v.tmEh) * (ah > v.tmEh ? tmA : tmR); v.tmEa += (aa - v.tmEa) * (aa > v.tmEa ? tmA : tmR);
+            const double thr = 0.45 * v.tmEa + 1e-7; double tg = v.tmEh > thr ? thr / v.tmEh : 1; if (tg < 0.2) tg = 0.2;
+            y = lp + tmK * std::sqrt (tg) * bp + tg * hp; const double ay2 = y < 0 ? -y : y;
+            if (ay2 > 0.6) { const double ex2 = (ay2 - 0.6) / 0.4; y = (y < 0 ? -1 : 1) * (0.6 + 0.4 * ex2 / (1 + ex2)); }
+            if (! (v.tm1 == v.tm1) || ! (v.tm2 == v.tm2)) { v.tm1 = 0; v.tm2 = 0; v.tmEh = 0; v.tmEa = 0; }
+        }
+        if (P.glue > 0) { const double gk = 1 + 4 * P.glue, u = y * gk, sg = u / (1 + (u < 0 ? -u : u)); y += P.glue * (sg * 1.6 / gk - y); }   // trial 86: GLUE
         if (v.fade > 0) { v.gainNow -= v.gainNow * v.fade; y *= v.gainNow; }
         L[off + i] += y; R[off + i] += y;
         const double ay = d < 0 ? -d : d; if (ay > peak) peak = ay;
@@ -301,16 +339,36 @@ void Core::mouthControl (Voice& v, const Instrument& I)
     const double beat = mBeat + (double) (v.gT - mG0) * mInc, cyc = std::floor (beat / P.mCycle), c = beat - cyc * P.mCycle;
     int idx = -1;
     for (int i = 0; i < P.mN; ++i) if (P.mPos[(size_t) i] + bpHash (i, cyc, 0x51) * P.human * 0.035 <= c) idx = i;
+    if (P.human > 0)   // trial 84: the groove on HUMAN (a drifting push / pull over two cycles, weak syllables leaning, late after a breath)
+    {
+        const double H = P.human, seg = std::floor (cyc / 2), d0 = bpHash (0, seg, 0x61) * 2 - 1, d1 = bpHash (0, seg + 1, 0x61) * 2 - 1; const int ci = (int) (int64_t) cyc;
+        const double lean = ((ci >> 1) & 1) ? 1 : -1; idx = -1;
+        for (int i = 0; i < P.mN; ++i)
+        {
+            const size_t k = (size_t) i; double fr = ((ci & 1) + P.mPos[k] / P.mCycle) * 0.5; fr = fr * fr * (3 - 2 * fr);
+            const bool weak = P.mVel[k] < 0.85, pb = i > 0 && (((P.mCode[k - 1] / 90) % 128) & 4);
+            const double off2 = H * (0.1 * (d0 + (d1 - d0) * fr) + (weak ? 0.06 * lean : 0) + 0.03 * (bpHash (i, cyc, 0x51) - 0.5)) + (pb ? 0.05 * H : 0);
+            if (P.mPos[k] + off2 <= c) idx = i;
+        }
+    }
     if (idx >= 0 && (idx != v.pI || cyc != v.pCyc))
     {
         const size_t k = (size_t) idx; const int code = P.mCode[k], st = code % 10, vo = (code / 10) % 9, fl = (code / 90) % 128;
         v.pK = st; v.pT = 0; v.pDur = P.mDur[k] * 60 / P.bpm; v.pFl = fl; v.pV = P.mVel[k]; v.pGl = P.mGl[k]; v.pBT = P.mBend[k];
+        if (v.pFl & 4) { const double now = (double) v.gT / sr; if (v.brHas && now >= v.brT && now - v.brT < 1.6) v.pFl = (v.pFl & ~4) | 128; else { v.brT = now; v.brHas = true; } }   // trial 83: breaths too close: no breath left
         v.pG = (0.25 + 0.85 * v.pV) * (1 + (bpHash (idx, cyc, 0xa7) * 2 - 1) * 0.3 * P.human);
         v.pVr = P.mVox[k] > -90 ? baExp2 (P.mVox[k] / 12) : 0;
         const int from = (int) BP_ST[st][5];
         if (from >= 0) { v.f1c = BP_F[from][0]; v.f2c = BP_F[from][1]; }
         if (vo > 0) { v.f1T = BP_F[vo - 1][0]; v.f2T = BP_F[vo - 1][1]; }
         v.pTr = (fl & 2) && v.reg < A.reg1 ? v.reg + 1 : 0;
+        if (P.human > 0)   // trial 84: per syllable: strong / weak alternation, a slow swell, ghosted weak syllables, the vowel a little off
+        {
+            const double H = P.human; const bool strong = v.pV >= 0.85; const double alt = ((idx + (int) (int64_t) cyc) & 1) ? 1 : -1;
+            v.pG *= (1 + H * (strong ? 0.4 : 0.16) * alt) * (1 + H * 0.25 * baSin (BA_TAU * cyc / 3.7));
+            if (! strong && ! (v.pFl & 132) && bpHash (idx, cyc, 0xd3) > 1 - 0.3 * H) { v.pV = 0.3; v.pG *= 0.5; }
+            if (vo > 0) { v.f1T *= 1 + H * 0.1 * (bpHash (idx, cyc, 0xb9) - 0.5); v.f2T *= 1 + H * 0.12 * (bpHash (idx, cyc, 0xc1) - 0.5); }
+        }
     }
     if (idx != v.pI || cyc != v.pCyc) { v.pI = idx; v.pCyc = cyc; }
     const double T0 = air ? v.per0 / sr : 2 * v.per0 / sr, kf = T0 / 0.008 < 1 ? 1 : T0 / 0.008 > 3 ? 3 : T0 / 0.008;
@@ -321,6 +379,7 @@ void Core::mouthControl (Voice& v, const Instrument& I)
     if (v.pK == 9 && t < v.pDur) { v.fph += dt * 28; v.fph -= std::floor (v.fph); m *= 1 - ((v.pFl & 64) ? 0.85 : 0.55) * (0.5 - 0.5 * baCos (BA_TAU * v.fph)); }
     double rise = 0;
     if (v.pFl & 4) { const double s0 = 0.55 * v.pDur; if (t >= s0 && t < s0 + 0.045) m *= 0.45; else if (t >= s0 + 0.045) { const double e = baExp (-(t - s0 - 0.045) / 0.1); m += 0.2 * e; rise = 0.4 * e; } }
+    if (v.pFl & 128) { const double s0 = 0.55 * v.pDur; if (t >= s0) rise = 0.4 * baExp (-(t - s0) / 0.1); }   // trial 83: only the cheeks
     if ((v.pFl & 16) && t < v.pDur) m = 0.02;
     m *= 1 + (v.pG - 1) * (t < v.pDur ? 1 : baExp (-(t - v.pDur) / 0.05));
     v.Bm += (m - v.Bm) * (1 - baExp (-dt / (m < v.Bm ? 0.0025 : 0.005)));
@@ -342,6 +401,219 @@ void Core::mouthControl (Voice& v, const Instrument& I)
         const bool hq = (v.pFl & 8) && t < v.pDur; const double F1 = v.f1c, F2 = v.f2c + (hq ? 400 * (1 - baExp (-t / 0.04)) : 0);
         const double g1 = baTan (BA_PI * F1 / sr), g2 = baTan (BA_PI * (F2 < 0.45 * sr ? F2 : 0.45 * sr) / sr), k1 = 1.0 / 5, k2 = hq ? 1.0 / 28 : 1.0 / 8;
         v.fA1 = 1 / (1 + g1 * (g1 + k1)); v.fA2 = g1 * v.fA1; v.fA3 = g1 * v.fA2; v.fB1 = 1 / (1 + g2 * (g2 + k2)); v.fB2 = g2 * v.fB1; v.fB3 = g2 * v.fB2;
+        if (hq) { const double k2b = 1.0 / 12; v.fB1 = 1 / (1 + g2 * (g2 + k2b)); v.fB2 = g2 * v.fB1; v.fB3 = g2 * v.fB2; }   // trial 83
     }
+}
+
+// ---------------- trials 85-89: the control chain round the core ----------------
+// the page wraps baControl: MACROS (88) -> LANES (87) -> TONGUE ON THE PHRASE (89) -> CHAMBER controls (86) -> TRACT (85) -> the core with its mouth (59)
+void Core::baControl (Voice& v, const Instrument& I)
+{
+    double* k[9] = { &P.human, &P.pgFeel, &P.tongue, &P.glottis, &P.pgMouth, &P.force, &P.air, &P.growl, &P.tension };
+    static constexpr int PL_MI[9] = { 1, 1, 2, 2, 2, 3, 3, 4, 4 }; static constexpr double PL_R[9] = { 0.8, 0.8, 0.8, 0.8, 0.8, 0.6, 0.8, 1.0, 0.4 };
+    const double M[6] = { P.mPulse, P.mFeel, P.mChamber, P.mBreath, P.mVoice, P.mSpace };
+    bool on = false; for (int i = 1; i < 5; ++i) if (M[i] != 0.5) { on = true; break; }
+    if (! on) { baControlEl (v, I); return; }
+    double S[9];
+    for (int i = 0; i < 9; ++i) { const double b = *k[i]; S[i] = b; const double m = M[PL_MI[i]]; if (m == 0.5) continue; const double x = b + (m - 0.5) * PL_R[i]; *k[i] = x < 0 ? 0 : x > 1 ? 1 : x; }
+    baControlEl (v, I);
+    for (int i = 0; i < 9; ++i) *k[i] = S[i];
+}
+
+void Core::baControlEl (Voice& v, const Instrument& I)
+{
+    bool on = false; for (int c = 0; c < 7; ++c) if (elM[(size_t) c] != 0) { on = true; break; }
+    const bool nudge = elGA > 0.01 && P.pgMouth > 0;
+    if (! on && ! nudge) { baControlIn (v, I); return; }
+    double* k[7] = { &P.force, &P.vowel, &P.air, &P.growl, &P.tongue, &P.glottis, &P.tension };
+    for (int c = 0; c < 7; ++c)
+    {
+        const double b = *k[c]; elSv[(size_t) c] = b; double x = b + elM[(size_t) c];
+        if (nudge && c == 4) x += P.pgMouth * 0.5 * (elGv - 0.5);   // the pulse lifts the tongue (brighter), the trough lowers it
+        if (nudge && c == 2) x += P.pgMouth * 0.4 * (1 - elGv);     // and the troughs breathe
+        *k[c] = x < 0 ? 0 : x > 1 ? 1 : x;
+    }
+    baControlIn (v, I);
+    for (int c = 0; c < 7; ++c) *k[c] = elSv[(size_t) c];
+}
+
+void Core::baControlIn (Voice& v, const Instrument& I)
+{
+    baControl0 (v, I);   // the core, ending with the phrase's mouth
+    tractControl (v, I);
+    chamberControl (v, I);
+    tonguePhrase (v, I);
+}
+
+// TRACT (trial 85): the didgeridoo's mouth as a Kelly-Lochbaum tube shaped by the vowel (or the phrase), the tongue's strokes and the cheeks
+void Core::tractControl (Voice& v, const Instrument& I)
+{
+    const auto& A = I.ba;
+    if (! (P.tract && A.kind == 1 && A.mouth)) { v.wgOn = false; return; }
+    int N = (int) std::floor (0.17 * sr / 343 + 0.5); N = N < 8 ? 8 : N > WG_MAX ? WG_MAX : N;
+    if (! v.wgOn || v.wgN != N || ! (v.wgPm == v.wgPm))
+    {
+        for (auto& a : v.wgFw) a.fill (0); for (auto& a : v.wgBw) a.fill (0); v.wgR.fill (0);
+        v.wgN = N; v.wgPm = 0; v.wgGl = 0; v.wgDl = 0; v.wgD2 = 0; v.wgD3 = 0; v.wgOut = 0; v.wgOn = true;
+    }
+    const bool ph = P.mouth && P.mN > 0; const double t = v.pT;
+    double F1, F2; bool hq = false;
+    if (ph) { hq = (v.pFl & 8) && t < v.pDur; F1 = v.f1c; F2 = v.f2c + (hq ? 400 * (1 - baExp (-t / 0.04)) : 0); }
+    else
+    {
+        const double x = P.vowel * 4; const int i0 = std::floor (x) > 3 ? 3 : (int) std::floor (x); const double fr = x - i0;
+        F1 = WG_F[i0][0] + fr * (WG_F[i0 + 1][0] - WG_F[i0][0]); F2 = WG_F[i0][1] + fr * (WG_F[i0 + 1][1] - WG_F[i0][1]);
+    }
+    if (P.tongue != 0.5) F2 *= baExp2 ((P.tongue - 0.5) * 1.2);   // trial 86: TONGUE moves F2
+    double ws = 0; auto& W = v.wgW;
+    for (int k = 0; k < 5; ++k) { const double d1 = (F1 - WG_F[k][0]) / 180, d2 = (F2 - WG_F[k][1]) / 380; double w = 1 / (d1 * d1 + d2 * d2 + 0.03); w *= w; W[(size_t) k] = w; ws += w; }
+    double cA = 0, sq = 0; int cAt = -1;
+    if (ph && v.pK > 0)
+    {
+        const int k = v.pK; const double* S = BP_ST[k];
+        if (k <= 4 || k == 9)
+        {
+            const double T0 = 2 * v.per0 / sr, kf = T0 / 0.008 < 1 ? 1 : T0 / 0.008 > 3 ? 3 : T0 / 0.008, h1 = S[1] * kf, h2 = S[2] * kf;
+            cA = k == 9 ? (t < v.pDur ? 0.5 - 0.5 * baCos (BA_TAU * v.fph) : 0) : t < h1 ? 1 : baExp (-(t - h1) / h2);
+            cA *= v.pV < 0.5 ? 0.5 + v.pV : 1; cAt = k <= 2 || k == 9 ? 8 : 5;
+        }
+    }
+    if (ph && (v.pFl & 132)) { const double s0 = 0.55 * v.pDur + ((v.pFl & 4) ? 0.045 : 0); if (t >= s0) sq = 0.4 * baExp (-(t - s0) / 0.1); }
+    sq *= 2 * P.cheek;   // trial 86: CHEEK
+    double aPrev = 0;
+    for (int i = 0; i < N; ++i)
+    {
+        const double pos = i * 11.0 / (N - 1); const int j = std::floor (pos) > 10 ? 10 : (int) std::floor (pos); const double fr = pos - j;
+        double a = 0; for (int k = 0; k < 5; ++k) a += W[(size_t) k] * (WG_V[k][j] + fr * (WG_V[k][j + 1] - WG_V[k][j]));
+        a /= ws;
+        if (cAt >= 0 && pos > cAt - 0.75 && pos < cAt + 1.75) a = a * (1 - cA) + 0.05 * cA;
+        if (pos > 9.5 && a < 3) a = 3;
+        if (sq > 0 && pos >= 6) a *= 1 - sq;
+        if (a < 0.02) a = 0.02;
+        if (i > 0) { const double rt = (aPrev - a) / (aPrev + a); v.wgR[(size_t) i - 1] += (rt - v.wgR[(size_t) i - 1]) * 0.5; }
+        aPrev = a;
+    }
+    {
+        const double fc = WG_BELL * baExp2 ((P.material - 0.5) * 2); const int Lb = (int) v.bb.size(); v.a = 1 - baExp (-BA_TAU * fc / sr); const double fq = v.fs < 0.45 * sr ? v.fs : 0.45 * sr;
+        double D = v.per0 * (1 + v.cf) - baLpDelay (v.a, BA_TAU * fq / sr); if (D < 3) D = 3; else if (D > Lb - 6) D = Lb - 6; v.Dt = D;
+    }
+    const double zt = A.Z * WG_MZ * WG_AB / aPrev; v.wgZm += (zt - v.wgZm) * 0.5;
+    const double gq = P.glottis; v.wgRg = hq ? 0.95 : gq < 0.5 ? 0.3 + gq : 0.8 + 0.3 * (gq - 0.5); if (hq && gq > 0.5) v.wgRg = 0.95 + 0.08 * (gq - 0.5);   // trial 86: GLOTTIS
+    v.wgGc = 1 - baExp (-BA_TAU * 30 / sr); v.wgDc = 1 - baExp (-BA_TAU * 250 / sr);
+}
+
+// THE CHAMBER, the player's controls (trial 86): TENSION, TONGUE (two-formant mouth), FLARE, VOICE interval
+void Core::chamberControl (Voice& v, const Instrument& I)
+{
+    const auto& A = I.ba;
+    if (A.kind != 1) return;
+    static constexpr double C2_VI[4] = { 1.5, 2, 2.52, 3 };
+    const int r = v.reg > 0 ? v.reg : 1; const double f1 = v.fs / (2 * r - 1);
+    double fsd = v.fs; bool re = false;
+    if (P.flare > 0 && r >= 2) { fsd = f1 * (1 + (2 * r - 2) * (1 - 0.2 * P.flare)); re = true; }
+    if (re)
+    {
+        v.fs = fsd; v.Ts = sr / fsd;
+        const double gk = baTan (BA_PI * (fsd < 0.45 * sr ? fsd : 0.45 * sr) / sr); v.ta1 = 1 / (1 + gk * (gk + 0.2)); v.ta2 = gk * v.ta1; v.ta3 = gk * v.ta2;
+    }
+    if (re || P.tension != 0.5)
+    {
+        const double fl = fsd * A.lipR * baExp2 ((P.position - 0.5) * 0.4) * baExp2 ((P.tension - 0.5) * 0.12), wl = BA_TAU * fl / sr, Rl = baExp (-BA_PI * fl / (A.Q * sr));
+        v.lb1 = 2 * Rl * baCos (wl); v.lb2 = Rl * Rl; v.gk = (1 - v.lb1 + v.lb2) * A.k;
+    }
+    if (P.vInt > 0) v.gw *= C2_VI[P.vInt] / 1.5;
+    if (A.mouth && ! v.wgOn && P.tongue != 0.5 && ! (P.mouth && P.mN > 0))
+    {
+        const double x = P.vowel * 4; const int i0 = std::floor (x) > 3 ? 3 : (int) std::floor (x); const double fr = x - i0;
+        const double F2 = (BA_VOWELS[i0][1] + fr * (BA_VOWELS[i0 + 1][1] - BA_VOWELS[i0][1])) * baExp2 ((P.tongue - 0.5) * 1.2), g2 = baTan (BA_PI * (F2 < 0.45 * sr ? F2 : 0.45 * sr) / sr), k2 = 1.0 / 8;
+        v.fB1 = 1 / (1 + g2 * (g2 + k2)); v.fB2 = g2 * v.fB1; v.fB3 = g2 * v.fB2;
+    }
+}
+
+// TONGUE ON THE PHRASE (trial 89)
+void Core::tonguePhrase (Voice& v, const Instrument& I)
+{
+    const auto& A = I.ba;
+    if (! A.mouth || v.wgOn || P.tongue == 0.5 || ! (P.mouth && P.mN > 0)) return;
+    const double t = v.pT; const bool hq = (v.pFl & 8) && t < v.pDur; const double F2 = (v.f2c + (hq ? 400 * (1 - baExp (-t / 0.04)) : 0)) * baExp2 ((P.tongue - 0.5) * 1.2);
+    const double g2 = baTan (BA_PI * (F2 < 0.45 * sr ? F2 : 0.45 * sr) / sr), k2 = hq ? 1.0 / 12 : 1.0 / 8;
+    v.fB1 = 1 / (1 + g2 * (g2 + k2)); v.fB2 = g2 * v.fB1; v.fB3 = g2 * v.fB2;
+}
+
+// ---------------- LANES PLAY ELEMENTS (trial 87) ----------------
+namespace
+{
+inline double elH (uint32_t k, uint32_t s) { uint32_t x = (k ^ s) * 0x9e3779b1u; x ^= x >> 15; x *= 0x85ebca6bu; x ^= x >> 13; return (x >> 8) / 16777216.0; }
+}
+void Core::elIn (const float* const* li, int nch, int n)
+{
+    if (li == nullptr || nch < 8) { elM.fill (0); return; }
+    for (int c = 0; c < 7; ++c) elM[(size_t) c] = li[c] != nullptr && n > 0 ? (double) li[c][0] : 0;
+    double mn = 0; if (li[7] != nullptr) for (int i = 0; i < n; ++i) if (li[7][i] < mn) mn = li[7][i];
+    elGA = mn < -0.001 ? 1 : elGA * 0.98;
+}
+void Core::elGate (float* L, float* R, int n, float* gch)
+{
+    // THE MACROS (trial 88): PULSE scales the gate's depth
+    { const double m = P.mPulse; if (m != 0.5 && gch != nullptr) { const double k = 2 * m; for (int i = 0; i < n; ++i) { const double x = gch[i] * k; gch[i] = (float) (x < -1 ? -1 : x); } } }
+    if (elGA < 0.001) { elG = 1; elGv = 1; return; }
+    const double fe = P.pgFeel, k1 = 1 - baExp (-1 / (0.001 * sr));
+    double sum = 0, g = elG;
+    for (int i = 0; i < n; ++i)
+    {
+        const double x = 1 + (double) gch[i];
+        elRB[(size_t) elW] = (float) x; const int w = elW; elW = (w + 1) & 4095;
+        if (x < elMin) elMin = x;
+        if (! elUp && x > 0.5 + 0.5 * elMin + 0.02)
+        {
+            elUp = true; ++elK; elTr = elMin;
+            elDl = fe > 0 ? (int) std::floor (fe * sr * 0.018 * elH ((uint32_t) elK, 0x51) + 0.5) : 0;
+            elSk = fe > 0 && elH ((uint32_t) elK, 0xa7) < fe * 0.12;
+        }
+        else if (elUp && x < 0.5 + 0.5 * elMin - 0.02) { elUp = false; elMin = x; }
+        double y = elRB[(size_t) ((w - elDl) & 4095)];
+        if (elSk && elUp) y = elTr;
+        g += (y - g) * k1; sum += g;
+        L[i] = (float) (L[i] * g); if (R != L) R[i] = (float) (R[i] * g);
+    }
+    elMin += (1 - elMin) * 0.0005 * n;
+    elG = g; elGv = sum / n;
+}
+
+// DUO (trial 87): each layer its own legato line
+void Core::baOn (uint64_t id, int note, double vel)
+{
+    if (! P.duo) { baOn0 (id, note, vel); return; }
+    const auto& I = instruments()[(size_t) P.inst]; const double v01 = clampd (vel / 127, 0, 1); const int ln = curLine;
+    int k = 0; for (int i = 0; i < elN; ++i) if (elIds[(size_t) i] != id) { elIds[(size_t) k] = elIds[(size_t) i]; elNotes[(size_t) k] = elNotes[(size_t) i]; elLns[(size_t) k] = elLns[(size_t) i]; elInst[(size_t) k] = elInst[(size_t) i]; ++k; }
+    elN = k;
+    if (elN >= 16) { for (int i = 1; i < 16; ++i) { elIds[(size_t) i - 1] = elIds[(size_t) i]; elNotes[(size_t) i - 1] = elNotes[(size_t) i]; elLns[(size_t) i - 1] = elLns[(size_t) i]; elInst[(size_t) i - 1] = elInst[(size_t) i]; } elN = 15; }
+    elIds[(size_t) elN] = id; elNotes[(size_t) elN] = note; elLns[(size_t) elN] = ln; elInst[(size_t) elN] = P.inst; ++elN;
+    Voice* vp = nullptr; for (auto& x : voices) if (x.active && x.ba && ! (x.fade > 0) && x.inst == P.inst && x.elLn == ln) { vp = &x; break; }
+    const bool legato = vp && vp->held;
+    if (! vp) { vp = alloc(); baInit (*vp, I); }
+    Voice& v = *vp;
+    v.elLn = ln; v.id = id; v.note = note; v.age = ++ageCount; v.inst = P.inst; v.active = true; v.fade = 0; v.gainNow = 1; v.sustained = false;
+    const int e = P.excite; v.excite = e == Strike || e == Flam || e == Scrape ? Blow : e == Roll ? Pulse : e == Rub ? Swell : e == Breathe ? Sigh : e;
+    v.semiT = baSemi (I, note, v);
+    if (! v.started) v.semi = v.semiT;
+    if (! legato) { v.vel = v01; v.gT = 0; v.tongue = 1; v.pph = 0; v.started = true; }
+    v.held = true;
+}
+bool Core::baOff (uint64_t id)
+{
+    if (! P.duo) return baOff0 (id);
+    int at = -1; for (int i = 0; i < elN; ++i) if (elIds[(size_t) i] == id) { at = i; break; }
+    if (at >= 0) { for (int i = at + 1; i < elN; ++i) { elIds[(size_t) i - 1] = elIds[(size_t) i]; elNotes[(size_t) i - 1] = elNotes[(size_t) i]; elLns[(size_t) i - 1] = elLns[(size_t) i]; elInst[(size_t) i - 1] = elInst[(size_t) i]; } --elN; elIds[(size_t) elN] = 0; elInst[(size_t) elN] = -1; }
+    bool any = false;
+    for (auto& v : voices)
+    {
+        if (! (v.active && v.ba && v.held && v.id == id)) continue;
+        any = true;
+        int j = elN - 1; while (j >= 0 && (elInst[(size_t) j] != v.inst || elLns[(size_t) j] != v.elLn)) --j;
+        if (j >= 0) { v.id = elIds[(size_t) j]; v.note = elNotes[(size_t) j]; v.semiT = baSemi (instruments()[(size_t) v.inst], v.note, v); }
+        else if (sustainOn) v.sustained = true; else release (v);
+    }
+    return at >= 0 || any || baOff0 (id);
 }
 } // namespace mosaic::elements

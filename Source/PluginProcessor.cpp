@@ -322,6 +322,7 @@ void MosaicProcessor::renderQuantum()
     voice.setMxMute ((table.replaces() && (mx.scan || mx.wt)) || (elements.replaces() && mx.el));
     { double sc = 0, mo = 0; table.mxSources (now, sc, mo); voice.setMxSources (sc, mo, elements.level()); }
     voice.process (L, R, 128, now, sr);
+    { const float* ln[8]; for (int c = 0; c < 8; ++c) ln[c] = voice.lane (4 + c); elements.setLanes (ln); }   // trial 87: lanes 4-10 and the gate into Resonant (the page connects them always)
     if (++mxBlock % 6 == 0)
     {
         const auto o = voice.mxNewest();

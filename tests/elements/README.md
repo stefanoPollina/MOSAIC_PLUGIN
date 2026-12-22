@@ -94,3 +94,24 @@ the trial-61 build's except `dv_enh_oceandrum` (the ocean drum with LOW 808: a b
 part's key ignored); off, the gates play nothing; KICK ON CENTRE changes the kit; LOW SUB from the patch on a breath instrument.
 `plugin_page.py` adds: the read rhythm, RUN WITH SEQ, KICK ON CENTRE and GHOST reach the C++; the ORB's SACRED shape, BLOOM, BREATHE, PETALS,
 SKIN and the QUADRUPLE SPIRAL reach the C++.
+
+## Trials 83-89: lip fixes, the HUMAN groove, THE CHAMBER, LANES + PULSE GATE + DUO, the MACROS
+`ElementsBreath.cpp` now carries the page's E1, G4, W1, C2, EL, PL and D4 blocks line for line. The page's baControl chain is one method each,
+in the page's order: MACROS -> LANES -> the core with its mouth -> TRACT -> the CHAMBER controls -> TONGUE ON THE PHRASE. `tools/elements-dsp.js`
+is the trial-110 engine (the tables did not change). The renderers take two more events: `[t, 'line', 0|1]` (DUO's layer) and
+`[t, 'lanes', { m: [7 lane values], gd, gp }]` (the 7 lanes held, the gate lane a square of depth gd and period gp samples), fed per 128-sample
+quantum as the page's worklet does (elIn at the top, elGate on the whole quantum).
+
+    python3 make_cases_110.py > cases_110.json   # 117 cases: TRACT on five vowels and eight phrases, every CHAMBER control on and off the tube, tongue
+                                                # and cheek on phrases, close breaths, every lane on every control, the PULSE GATE (depth, FEEL, MOUTH,
+                                                # PULSE), DUO on three instruments, the four MACROS, 24 random sets
+    g++ -std=c++17 -O2 -ffp-contract=off -I Source tests/elements/render_elements.cpp Source/elements/{ElementsCore,ElementsBreath,ElementsVoicing,ElementsRhythm}.cpp -o render_elements
+
+Results against the trial-110 page engine:
+- **Trials 83-89:** 117 of 117 bit-identical (every feature checked to change the sound).
+- **The earlier suites:** breath and phrases 106 / 106, trial 61 71 / 72, rhythms 98 / 119, struck 155 / 229, worst -144 dB, all as before.
+
+The host takes the voice's lanes 4-10 and the gate (`setLanes`, every quantum, as the page connects the synth's output 2 always) and posts DUO's
+line before each note. `host_test.cpp` adds: TRACT and GLOTTIS from the patch change the didgeridoo; the gate lane opens and shuts Resonant;
+DUO plays two lines from layers A and B. Not ported: the SPACE macro, which reshapes the page's room (rsWet, rsEcho), and the room itself is
+not in the plugin yet.

@@ -658,7 +658,10 @@
     q.vowel = clamp(num(p.vowel, q.vowel), 0, 1); q.growl = clamp(num(p.growl, q.growl), 0, 1);
     if (p.snap !== undefined) q.snap = p.snap ? 1 : 0;
     q.tonic = clamp(Math.round(num(p.tonic, q.tonic)), -1, 11);
-    // a breath gesture on a struck instrument plays its nearest struck gesture
+/*F{*//*C2*/
+    for (const [k, d0] of [['tension', 0.5], ['tongue', 0.5], ['glottis', 0.5], ['cheek', 0.5], ['flare', 0], ['glue', 0]]) { if (q[k] === undefined) q[k] = d0; q[k] = clamp(num(p[k], q[k]), 0, 1); }
+    if (q.vInt === undefined) q.vInt = 0; q.vInt = clamp(Math.round(num(p.vInt, q.vInt)), 0, 3);
+/*}F*/    // a breath gesture on a struck instrument plays its nearest struck gesture
     if (!INSTRUMENTS[q.inst].ba && BA_TO_OLD[q.excite]) q.excite = BA_TO_OLD[q.excite];
   };
   // the key's pitch in semitones (with SNAP: the nearest hole of the minor pentatonic, ties to the lower)
@@ -725,7 +728,8 @@
       v.pph += dt * 0.6 * baExp2(3 * P.rate); v.pph -= Math.floor(v.pph);
       if (air) { const h = 0.5 - 0.5 * baCos(BA_TAU * v.pph); g = 0.45 + 0.55 * h * h; }
       else g = 0.82 + 0.3 * (v.pph < 0.2 ? baSin(BA_PI * v.pph / 0.2) : 0) - 0.14 * (v.pph > 0.6 ? baSin(BA_PI * (v.pph - 0.6) / 0.4) : 0);   // circular breathing: the cheeks' push, then the quick sniff
-    } else if (ex === 'cascade') g = 1 + 1.4 * baExp(-t / (0.12 + 0.45 * (1 - P.rate)));   // the rozfuk: overblown high, falling down the harmonics
+/*F{*//*E1*/    if (ex === 'pulse' && !air && P.mouth && this.mN > 0) g = 0.92;   // a phrase plays: it does the breathing
+/*}F*/    } else if (ex === 'cascade') g = 1 + 1.4 * baExp(-t / (0.12 + 0.45 * (1 - P.rate)));   // the rozfuk: overblown high, falling down the harmonics
     const base = (0.15 + 0.85 * P.force) * (0.4 + 0.6 * v.vel);
     let bt = base * g; const pc = this.press * P.pressDepth; if (pc > bt) bt = pc;
     v.vph += dt * 5.2; v.vph -= Math.floor(v.vph); const vib = P.vibrato * baSin(BA_TAU * v.vph);
@@ -792,7 +796,7 @@
     const I = INSTRUMENTS[v.inst], A = I.ba, P = this.p, sr = this.sr, air = A.kind === 'air', bb = v.bb, jb = v.jb, Lb = bb.length;
     const atk = 1 - baExp(-1 / (0.012 * sr)), rel = 1 - baExp(-1 / ((0.03 + 0.3 * (1 - P.damp)) * sr)), sm = 1 - baExp(-1 / (0.004 * sr));
     const G = I.gain * A.out * 0.25, nb = A.bell.length;
-    let rng = v.vrng, peak = 0;
+    let rng = v.vrng, peak = 0;/*F{*//*E1*/ const tmG = baTan(BA_PI * 2400 / sr), tmK = 1.41421356, tmH = 1 / (1 + tmK * tmG + tmG * tmG), tmA = 1 - baExp(-1 / (0.0008 * sr)), tmR = 1 - baExp(-1 / (0.06 * sr));/*}F*/
     for (let i = 0; i < n; i++) {
       if (v.tick === 0) this.baControl(v, I);
       v.tick = (v.tick + 1) & 31; v.gT++;
@@ -815,15 +819,34 @@
         const gm = v.growl > 0 ? v.growl * (0.5 * baSin(v.gph) + 0.6 * v.nl) : 0;
         const pm = B * A.pmax * (1 + gm) + v.turb * B * v.nl;
         const pr = baRead(bb, Lb, wp, v.D - 1);
-        const yl = v.b1 * v.y1 - v.b2 * v.y2 + v.gk * (pm - v.pb); v.y2 = v.y1; v.y1 = yl;
+/*F{*//*W1*/
+        if (v.wgOn) {   // TRACT: the mouth is a tube; the lips see Z bore + Z mouth in series
+          const F = v.wgF, Bw = v.wgB, NF = v.wgNF, NB = v.wgNB, rr = v.wgR, N = v.wgN, Zm = v.wgZm;
+          const pmp = F[N - 1];   // the mouth's wave arriving at the lips
+          const yl = v.b1 * v.y1 - v.b2 * v.y2 + v.gk * (v.wgPm - v.pb); v.y2 = v.y1; v.y1 = yl;
+          let h = A.h0 + yl; if (h < 0) h = 0; else if (h > 1) h = 1;
+          // the mouth's own waves reach the lips above ~250 Hz (the formants); below, the breath is a steady push (the drone keeps the bore's pitch)
+          const dv = 2 * pmp - pm; v.wgDl += (dv - v.wgDl) * v.wgDc; const dh = dv - v.wgDl, Zl = Zm * WG_LOOP, pme = pm + 0.6 * WG_LOOP * dh;
+          const q = pme - pr, zh = (A.Z + Zl) * h, su = (-zh + Math.sqrt(zh * zh + 4 * (q >= 0 ? q : -q))) / 2, U = q >= 0 ? h * su : -h * su;
+          v.pb = pr + A.Z * U; v.wgPm = pm - Zl * U;   // the lips move with the breath (their mass ignores the mouth's highs)
+          // what the horn sounds: the flow held back where the mouth's impedance peaks (anti-formants), let through between (formants)
+          v.wgD2 += (dh - v.wgD2) * v.wgDc; v.wgD3 += (dh - v.wgD2 - v.wgD3) * v.wgDc; v.wgOut = -WG_OG * A.Z / (A.Z + Zm) * (dh - v.wgD2 - v.wgD3);   // three poles of high-pass: only the mouth's formant range
+          // the glottis: the lungs hold the pressure (low down they are a stiff source: reflection -1 about it); higher up it reflects by wgRg
+          const gx = Bw[0] - 0.5 * pm; v.wgGl += (gx - v.wgGl) * v.wgGc; NF[0] = 0.5 * pm - v.wgGl + v.wgRg * (gx - v.wgGl);
+          for (let k = 0; k < N - 1; k++) { const w = rr[k] * (F[k] - Bw[k + 1]); NF[k + 1] = F[k] + w; NB[k] = Bw[k + 1] + w; }
+          NB[N - 1] = pmp - Zm * U;
+          v.wgF = NF; v.wgNF = F; v.wgB = NB; v.wgNB = Bw;
+        } else {
+/*}F*/        const yl = v.b1 * v.y1 - v.b2 * v.y2 + v.gk * (pm - v.pb); v.y2 = v.y1; v.y1 = yl;
         let h = A.h0 + yl; if (h < 0) h = 0; else if (h > 1) h = 1;   // the lips shut: no flow (they cannot pass each other)
         // pb = pr + Z U with U = h sqrt|pm - pb| sign(pm - pb), solved exactly
         const q = pm - pr, zh = A.Z * h, su = (-zh + Math.sqrt(zh * zh + 4 * (q >= 0 ? q : -q))) / 2;
         v.pb = pr + A.Z * (q >= 0 ? h * su : -h * su);
-        v.lp += v.a * (v.pb - v.lp); bb[wi] = -v.g * v.lp;
+/*F{*//*W1*/        }
+/*}F*/        v.lp += v.a * (v.pb - v.lp); bb[wi] = -v.g * v.lp;
         s = v.pb;
-        v.rx += (s - v.rx) * v.hr; o = (s - v.rx) * 2 + 0.25 * s;   // radiated (the highs) over some of the low body
-        if (A.mouth) {
+        /*F{*//*W1*/if (v.wgOn) { const so = s - v.g * v.lp + v.wgOut;   /* radiated: the complement of the bell's reflection (bright), with the mouth's shaping, over some of the bore's low body */ v.rx += (s - v.rx) * v.hr; o = WG_BODY * ((s - v.rx) * 2 + 0.25 * s) + 2 * so; } else { /*}F*/v.rx += (s - v.rx) * v.hr; o = (s - v.rx) * 2 + 0.25 * s;/*F{*//*W1*/ }/*}F*/   // radiated (the highs) over some of the low body
+        if (A.mouth/*F{*//*W1*/ && !v.wgOn/*}F*/) {
           let x3 = o - v.fa2, x1 = v.fA1 * v.fa1 + v.fA2 * x3, x2 = v.fa2 + v.fA2 * v.fa1 + v.fA3 * x3; v.fa1 = 2 * x1 - v.fa1; v.fa2 = 2 * x2 - v.fa2; const f1o = x1;
           x3 = o - v.fb2; x1 = v.fB1 * v.fb1 + v.fB2 * x3; x2 = v.fb2 + v.fB2 * v.fb1 + v.fB3 * x3; v.fb1 = 2 * x1 - v.fb1; v.fb2 = 2 * x2 - v.fb2;
           o = o * (1 - 0.6 * v.vw) + v.vw * (1.6 * f1o + 1.1 * x1);
@@ -855,7 +878,9 @@
       // out: DC blocked (out of the loop), faded when stolen or choked
       const d = o - v.dx + (1 - 2 * BA_PI * 12 / sr) * v.dy; v.dx = o; v.dy = d;
       let y = d * G;
-      if (v.fade > 0) { v.gainNow -= v.gainNow * v.fade; y *= v.gainNow; }
+/*F{*//*E1*/      if (!air) { if (v.tm1 === undefined) { v.tm1 = 0; v.tm2 = 0; v.tmEh = 0; v.tmEa = 0; } const hp = (y - (tmK + tmG) * v.tm1 - v.tm2) * tmH, bp = tmG * hp + v.tm1; v.tm1 = tmG * hp + bp; const lp = tmG * bp + v.tm2; v.tm2 = tmG * bp + lp; const ah = hp < 0 ? -hp : hp, aa = y < 0 ? -y : y; v.tmEh += (ah - v.tmEh) * (ah > v.tmEh ? tmA : tmR); v.tmEa += (aa - v.tmEa) * (aa > v.tmEa ? tmA : tmR); const thr = 0.45 * v.tmEa + 1e-7; let tg = v.tmEh > thr ? thr / v.tmEh : 1; if (tg < 0.2) tg = 0.2; y = lp + tmK * Math.sqrt(tg) * bp + tg * hp; const ay2 = y < 0 ? -y : y; if (ay2 > 0.6) { const ex2 = (ay2 - 0.6) / 0.4; y = (y < 0 ? -1 : 1) * (0.6 + 0.4 * ex2 / (1 + ex2)); } if (!(v.tm1 === v.tm1) || !(v.tm2 === v.tm2)) { v.tm1 = 0; v.tm2 = 0; v.tmEh = 0; v.tmEa = 0; } }
+/*}F*//*F{*//*C2*/      if (P.glue > 0) { const gk = 1 + 4 * P.glue, u = y * gk, s = u / (1 + (u < 0 ? -u : u)); y += P.glue * (s * 1.6 / gk - y); }
+/*}F*/      if (v.fade > 0) { v.gainNow -= v.gainNow * v.fade; y *= v.gainNow; }
       L[off + i] += y; R[off + i] += y;
       const ay = d < 0 ? -d : d; if (ay > peak) peak = ay;
     }
@@ -938,17 +963,18 @@
       // where the phrase is: the last syllable whose (humanised) start has passed
       const beat = this.mBeat + (v.gT - this.mG0) * this.mInc, cyc = Math.floor(beat / this.mCycle), c = beat - cyc * this.mCycle;
       let idx = -1;
-      for (let i = 0; i < this.mN; i++) if (this.mPos[i] + bpHash(i, cyc, 0x51) * P.human * 0.035 <= c) idx = i;
+      for (let i = 0; i < this.mN; i++) if (this.mPos[i] + bpHash(i, cyc, 0x51) * P.human * 0.035 <= c) idx = i;/*F{*//*G4*/ if (P.human > 0) { const H = P.human, seg = Math.floor(cyc / 2), d0 = bpHash(0, seg, 0x61) * 2 - 1, d1 = bpHash(0, seg + 1, 0x61) * 2 - 1, lean = ((cyc >> 1) & 1) ? 1 : -1; idx = -1; for (let i = 0; i < this.mN; i++) { let fr = ((cyc & 1) + this.mPos[i] / this.mCycle) * 0.5; fr = fr * fr * (3 - 2 * fr); const weak = this.mVel[i] < 0.85, pb = i > 0 && ((Math.floor(this.mCode[i - 1] / 90) % 128) & 4); const off = H * (0.1 * (d0 + (d1 - d0) * fr) + (weak ? 0.06 * lean : 0) + 0.03 * (bpHash(i, cyc, 0x51) - 0.5)) + (pb ? 0.05 * H : 0); if (this.mPos[i] + off <= c) idx = i; } }/*}F*/
       if (idx >= 0 && (idx !== v.pI || cyc !== v.pCyc)) {
         const code = this.mCode[idx], st = code % 10, vo = Math.floor(code / 10) % 9, fl = Math.floor(code / 90) % 128;
-        v.pK = st; v.pT = 0; v.pDur = this.mDur[idx] * 60 / P.bpm; v.pFl = fl; v.pV = this.mVel[idx]; v.pGl = this.mGl[idx]; v.pBT = this.mBend[idx];
+        v.pK = st; v.pT = 0; v.pDur = this.mDur[idx] * 60 / P.bpm; v.pFl = fl; v.pV = this.mVel[idx]; v.pGl = this.mGl[idx]; v.pBT = this.mBend[idx];/*F{*//*E1*/ if (v.pFl & 4) { const now = v.gT / sr; if (v.brT !== undefined && now >= v.brT && now - v.brT < 1.6) v.pFl = (v.pFl & ~4) | 128; else v.brT = now; }/*}F*/
         v.pG = (0.25 + 0.85 * v.pV) * (1 + (bpHash(idx, cyc, 0xa7) * 2 - 1) * 0.3 * P.human);
         v.pVr = this.mVox[idx] > -90 ? baExp2(this.mVox[idx] / 12) : 0;   // the voice's interval above the note (0: the instrument's own)
         const from = BP_ST[st][5];
         if (from >= 0) { v.f1c = BP_F[from][0]; v.f2c = BP_F[from][1]; }
         if (vo > 0) { v.f1T = BP_F[vo - 1][0]; v.f2T = BP_F[vo - 1][1]; }
         v.pTr = (fl & 2) && v.reg < A.regs[1] ? v.reg + 1 : 0;   // a toot: one register up for the syllable
-      }
+/*F{*//*G4*/        if (P.human > 0) { const H = P.human, strong = v.pV >= 0.85, alt = ((idx + cyc) & 1) ? 1 : -1; v.pG *= (1 + H * (strong ? 0.4 : 0.16) * alt) * (1 + H * 0.25 * baSin(BA_TAU * cyc / 3.7)); if (!strong && !(v.pFl & 132) && bpHash(idx, cyc, 0xd3) > 1 - 0.3 * H) { v.pV = 0.3; v.pG *= 0.5; } if (vo > 0) { v.f1T *= 1 + H * 0.1 * (bpHash(idx, cyc, 0xb9) - 0.5); v.f2T *= 1 + H * 0.12 * (bpHash(idx, cyc, 0xc1) - 0.5); } }
+/*}F*/      }
       if (idx !== v.pI || cyc !== v.pCyc) { v.pI = idx; v.pCyc = cyc; }
       // a stroke lasts at least about the bore's own period (a low drone needs a longer stop to be heard): x1 above 125 Hz, up to x3
       const T0 = air ? v.per0 / sr : 2 * v.per0 / sr, kf = T0 / 0.008 < 1 ? 1 : T0 / 0.008 > 3 ? 3 : T0 / 0.008;
@@ -959,7 +985,8 @@
       if (v.pK === 9 && t < v.pDur) { v.fph += dt * 28; v.fph -= Math.floor(v.fph); m *= 1 - ((v.pFl & 64) ? 0.85 : 0.55) * (0.5 - 0.5 * baCos(BA_TAU * v.fph)); }
       let rise = 0;
       if (v.pFl & 4) { const s0 = 0.55 * v.pDur; if (t >= s0 && t < s0 + 0.045) m *= 0.45; else if (t >= s0 + 0.045) { const e = baExp(-(t - s0 - 0.045) / 0.1); m += 0.2 * e; rise = 0.4 * e; } }   // the sniff, then the cheeks (+40 cents)
-      if ((v.pFl & 16) && t < v.pDur) m = 0.02;   // [Silence]
+/*F{*//*E1*/      if (v.pFl & 128) { const s0 = 0.55 * v.pDur; if (t >= s0) rise = 0.4 * baExp(-(t - s0) / 0.1); }   // no breath left: only the cheeks
+/*}F*/      if ((v.pFl & 16) && t < v.pDur) m = 0.02;   // [Silence]
       m *= 1 + (v.pG - 1) * (t < v.pDur ? 1 : baExp(-(t - v.pDur) / 0.05));   // the syllable's own loudness (velocity, humanize)
       v.Bm += (m - v.Bm) * (1 - baExp(-dt / (m < v.Bm ? 0.0025 : 0.005)));
       v.pT = t + dt;
@@ -979,7 +1006,7 @@
       if (A.mouth) {   // the didgeridoo's mouth formants; hi-Q: a resonant F2 with a quick upward bloop
         const hq = (v.pFl & 8) && t < v.pDur, F1 = v.f1c, F2 = v.f2c + (hq ? 400 * (1 - baExp(-t / 0.04)) : 0);
         const g1 = baTan(BA_PI * F1 / sr), g2 = baTan(BA_PI * (F2 < 0.45 * sr ? F2 : 0.45 * sr) / sr), k1 = 1 / 5, k2 = hq ? 1 / 28 : 1 / 8;
-        v.fA1 = 1 / (1 + g1 * (g1 + k1)); v.fA2 = g1 * v.fA1; v.fA3 = g1 * v.fA2; v.fB1 = 1 / (1 + g2 * (g2 + k2)); v.fB2 = g2 * v.fB1; v.fB3 = g2 * v.fB2;
+        v.fA1 = 1 / (1 + g1 * (g1 + k1)); v.fA2 = g1 * v.fA1; v.fA3 = g1 * v.fA2; v.fB1 = 1 / (1 + g2 * (g2 + k2)); v.fB2 = g2 * v.fB1; v.fB3 = g2 * v.fB2;/*F{*//*E1*/ if (hq) { const k2b = 1 / 12; v.fB1 = 1 / (1 + g2 * (g2 + k2b)); v.fB2 = g2 * v.fB1; v.fB3 = g2 * v.fB2; }/*}F*/
       }
     };
   }
@@ -1057,6 +1084,230 @@
   }
   RECore.parsePhrase = parsePhrase; RECore.BP = { STROKES: ['', 'T', 'D', 'K', 'G', 'P', 'B', 'W', 'Y', 'R'], VOWELS: ['', 'OO', 'OH', 'AW', 'UH', 'AH', 'EH', 'IH', 'EE'] };
 
+/*}F*//*F{*//*W1*/
+  /* THE CHAMBER (trial 85, stage 2 prototype): the didgeridoo's mouth as a Kelly-Lochbaum tube (glottis .. lips). */
+  const WG_V = [[2.0, 3.0, 4.8, 6.0, 4.5, 1.2, 1.5, 2.8, 4.5, 5.2, 2.2, 1.4],   // oo  (cm2, glottis .. lips)
+    [1.8, 1.5, 1.2, 1.8, 2.5, 1.6, 2.2, 3.8, 5.5, 6.5, 4.0, 2.5],              // oh
+    [1.6, 1.2, 1.0, 1.4, 2.8, 4.5, 6.2, 7.5, 8.2, 8.5, 7.8, 6.5],              // ah
+    [1.8, 2.5, 3.8, 4.5, 4.0, 2.6, 1.8, 1.5, 2.2, 3.5, 4.2, 4.5],              // eh
+    [2.0, 4.5, 6.5, 7.5, 6.0, 2.2, 0.9, 0.6, 0.8, 1.8, 2.8, 3.2]];             // ee
+  const WG_F = [[320, 800], [500, 1000], [750, 1250], [500, 1800], [300, 2300]], WG_MAX = 64, WG_AB = 7, WG_MZ = 0.4, WG_LOOP = 0.125, WG_OG = 3, WG_BELL = 650, WG_BODY = 0.35;
+  {
+    const R0 = RECore.prototype, sp = R0.setParams, ctl = R0.baControl;
+    R0.setParams = function (p) {
+      sp.call(this, p);
+      if (this.p.tract === undefined) this.p.tract = 0;
+      if (p && p.tract !== undefined) this.p.tract = p.tract ? 1 : 0;
+      if (!this.wgReady) {   // the tubes, once (never in the audio loop)
+        this.wgReady = true;
+        for (const v of this.voices) { v.wgF = new Float64Array(WG_MAX); v.wgB = new Float64Array(WG_MAX); v.wgNF = new Float64Array(WG_MAX); v.wgNB = new Float64Array(WG_MAX); v.wgR = new Float64Array(WG_MAX); v.wgW = new Float64Array(5); v.wgN = 0; v.wgOn = false; v.wgPm = 0; v.wgZm = 1; v.wgRg = 0.8; v.wgGl = 0; v.wgGc = 0.02; v.wgDl = 0; v.wgDc = 0.03; v.wgD2 = 0; v.wgD3 = 0; v.wgOut = 0; }
+      }
+    };
+    R0.baControl = function (v, I) {
+      ctl.call(this, v, I);
+      const P = this.p, A = I.ba;
+      if (!(P.tract && A.kind === 'lip' && A.mouth && v.wgF)) { v.wgOn = false; return; }
+      const sr = this.sr; let N = Math.round(0.17 * sr / 343); N = N < 8 ? 8 : N > WG_MAX ? WG_MAX : N;
+      if (!v.wgOn || v.wgN !== N || !(v.wgPm === v.wgPm)) { v.wgF.fill(0); v.wgB.fill(0); v.wgNF.fill(0); v.wgNB.fill(0); v.wgR.fill(0); v.wgN = N; v.wgPm = 0; v.wgGl = 0; v.wgDl = 0; v.wgD2 = 0; v.wgD3 = 0; v.wgOut = 0; v.wgOn = true; }
+      // the vowel: the phrase's formants (or VOWEL), as weights on the five mouths
+      const ph = P.mouth && this.mN > 0, t = v.pT || 0;
+      let F1, F2, hq = false;
+      if (ph) { hq = !!((v.pFl & 8) && t < v.pDur); F1 = v.f1c; F2 = v.f2c + (hq ? 400 * (1 - baExp(-t / 0.04)) : 0); }
+      else { const x = P.vowel * 4, i0 = Math.floor(x) > 3 ? 3 : Math.floor(x), fr = x - i0; F1 = WG_F[i0][0] + fr * (WG_F[i0 + 1][0] - WG_F[i0][0]); F2 = WG_F[i0][1] + fr * (WG_F[i0 + 1][1] - WG_F[i0][1]); }
+/*F{*//*C2*/      if (P.tongue !== undefined && P.tongue !== 0.5) F2 *= baExp2((P.tongue - 0.5) * 1.2);
+/*}F*/      let ws = 0; const W = v.wgW;
+      for (let k = 0; k < 5; k++) { const d1 = (F1 - WG_F[k][0]) / 180, d2 = (F2 - WG_F[k][1]) / 380; let w = 1 / (d1 * d1 + d2 * d2 + 0.03); w *= w; W[k] = w; ws += w; }
+      // the tongue: T / D / R close behind the teeth (sections 8-9), K / G at the soft palate (5-6)
+      let cA = 0, cAt = -1, sq = 0;
+      if (ph && v.pK > 0) {
+        const k = v.pK, S = BP_ST[k];
+        if (k <= 4 || k === 9) {
+          const T0 = 2 * v.per0 / sr, kf = T0 / 0.008 < 1 ? 1 : T0 / 0.008 > 3 ? 3 : T0 / 0.008, h1 = S[1] * kf, h2 = S[2] * kf;
+          cA = k === 9 ? (t < v.pDur ? 0.5 - 0.5 * baCos(BA_TAU * v.fph) : 0) : t < h1 ? 1 : baExp(-(t - h1) / h2);
+          cA *= v.pV < 0.5 ? 0.5 + v.pV : 1; cAt = k <= 2 || k === 9 ? 8 : 5;
+        }
+      }
+      // the cheeks: the circular breath squeezes the front of the mouth
+      if (ph && (v.pFl & 132)) { const s0 = 0.55 * v.pDur + ((v.pFl & 4) ? 0.045 : 0); if (t >= s0) sq = 0.4 * baExp(-(t - s0) / 0.1); }/*F{*//*C2*/ if (P.cheek !== undefined) sq *= 2 * P.cheek;/*}F*/
+      let aPrev = 0;
+      for (let i = 0; i < N; i++) {
+        const pos = i * 11 / (N - 1), j = Math.floor(pos) > 10 ? 10 : Math.floor(pos), fr = pos - j;
+        let a = 0; for (let k = 0; k < 5; k++) a += W[k] * (WG_V[k][j] + fr * (WG_V[k][j + 1] - WG_V[k][j]));
+        a /= ws;
+        if (cAt >= 0 && pos > cAt - 0.75 && pos < cAt + 1.75) a = a * (1 - cA) + 0.05 * cA;
+        if (pos > 9.5 && a < 3) a = 3;   // behind lips pressed to the horn the mouth stays open (no speech lip-rounding)
+        if (sq > 0 && pos >= 6) a *= 1 - sq;
+        if (a < 0.02) a = 0.02;
+        if (i > 0) { const rt = (aPrev - a) / (aPrev + a); v.wgR[i - 1] += (rt - v.wgR[i - 1]) * 0.5; }
+        aPrev = a;
+      }
+      // the bore per the spec: the bell reflects only the lows (cutoff ~650 Hz), so the mouth owns 1-2 kHz; its delay re-tuned to match
+      { const fc = WG_BELL * baExp2((P.material - 0.5) * 2), Lb = v.bb.length; v.a = 1 - baExp(-BA_TAU * fc / sr); const fq = v.fs < 0.45 * sr ? v.fs : 0.45 * sr;
+        let D = v.per0 * (1 + v.cf) - baLpDelay(v.a, BA_TAU * fq / sr); if (D < 3) D = 3; else if (D > Lb - 6) D = Lb - 6; v.Dt = D; }
+      const zt = A.Z * WG_MZ * WG_AB / aPrev; v.wgZm += (zt - v.wgZm) * 0.5;
+      v.wgRg = hq ? 0.95 : 0.8;/*F{*//*C2*/const gq = P.glottis === undefined ? 0.5 : P.glottis; v.wgRg = hq ? 0.95 : gq < 0.5 ? 0.3 + gq : 0.8 + 0.3 * (gq - 0.5); if (hq && gq > 0.5) v.wgRg = 0.95 + 0.08 * (gq - 0.5);
+      /*}F*/ v.wgGc = 1 - baExp(-BA_TAU * 30 / sr); v.wgDc = 1 - baExp(-BA_TAU * 250 / sr);
+    };
+  }
+/*}F*//*F{*//*C2*/
+  /* THE CHAMBER, the player's controls (trial 86): TENSION, TONGUE (two-formant mouth), FLARE, VOICE; GLUE is in the render. */
+  {
+    const R0 = RECore.prototype, ctl = R0.baControl, C2_VI = [1.5, 2, 2.52, 3];
+    R0.baControl = function (v, I) {
+      ctl.call(this, v, I);
+      const P = this.p, A = I.ba, sr = this.sr;
+      if (A.kind !== 'lip' || P.tension === undefined) return;
+      const r = v.reg > 0 ? v.reg : 1, f1 = v.fs / (2 * r - 1);
+      let fsd = v.fs, re = false;
+      if (P.flare > 0 && r >= 2) { fsd = f1 * (1 + (2 * r - 2) * (1 - 0.2 * P.flare)); re = true; }   // the flaring bore pulls the toots flat (3x towards 2.6x)
+      if (re) {
+        v.fs = fsd; v.Ts = sr / fsd;
+        const gk = baTan(BA_PI * (fsd < 0.45 * sr ? fsd : 0.45 * sr) / sr); v.ta1 = 1 / (1 + gk * (gk + 0.2)); v.ta2 = gk * v.ta1; v.ta3 = gk * v.ta2;
+      }
+      if (re || P.tension !== 0.5) {   // the lips' resonance: as the core sets it, then tighter or looser
+        const fl = fsd * A.lipR * baExp2((P.position - 0.5) * 0.4) * baExp2((P.tension - 0.5) * 0.12), wl = BA_TAU * fl / sr, Rl = baExp(-BA_PI * fl / (A.Q * sr));
+        v.b1 = 2 * Rl * baCos(wl); v.b2 = Rl * Rl; v.gk = (1 - v.b1 + v.b2) * A.k;
+      }
+      if (P.vInt > 0) v.gw *= C2_VI[P.vInt] / 1.5;
+      if (A.mouth && !v.wgOn && P.tongue !== 0.5 && !(P.mouth && this.mN > 0)) {   // the two-formant mouth: the tongue moves F2
+        const x = P.vowel * 4, i0 = Math.floor(x) > 3 ? 3 : Math.floor(x), fr = x - i0, V0 = BA_VOWELS[i0], V1 = BA_VOWELS[i0 + 1];
+        const F2 = (V0[1] + fr * (V1[1] - V0[1])) * baExp2((P.tongue - 0.5) * 1.2), g2 = baTan(BA_PI * (F2 < 0.45 * sr ? F2 : 0.45 * sr) / sr), k2 = 1 / 8;
+        v.fB1 = 1 / (1 + g2 * (g2 + k2)); v.fB2 = g2 * v.fB1; v.fB3 = g2 * v.fB2;
+      }
+    };
+  }
+/*}F*//*F{*//*D4*/
+  /* TONGUE ON THE PHRASE (trial 89): the tongue moves the phrase's upper formant too (the two-formant mouth). */
+  {
+    const R0 = RECore.prototype, ctl = R0.baControl;
+    R0.baControl = function (v, I) {
+      ctl.call(this, v, I);
+      const P = this.p, A = I.ba, sr = this.sr;
+      if (!A.mouth || v.wgOn || P.tongue === undefined || P.tongue === 0.5 || !(P.mouth && this.mN > 0)) return;
+      const t = v.pT || 0, hq = (v.pFl & 8) && t < v.pDur, F2 = (v.f2c + (hq ? 400 * (1 - baExp(-t / 0.04)) : 0)) * baExp2((P.tongue - 0.5) * 1.2);
+      const g2 = baTan(BA_PI * (F2 < 0.45 * sr ? F2 : 0.45 * sr) / sr), k2 = hq ? 1 / 12 : 1 / 8;
+      v.fB1 = 1 / (1 + g2 * (g2 + k2)); v.fB2 = g2 * v.fB1; v.fB3 = g2 * v.fB2;
+    };
+  }
+/*}F*//*F{*//*EL*/
+  /* LANES PLAY ELEMENTS (trial 87): the step LFOs' values (8 channels from the synth) move Elements' controls, gate it, and
+     DUO gives the breath instruments two legato lines (layer A, layer B). */
+  {
+    const R0 = RECore.prototype, sp = R0.setParams, ctl = R0.baControl, bOn = R0.baOn, bOff = R0.baOff, pan = R0.panic;
+    const EL_K = ['force', 'vowel', 'air', 'growl', 'tongue', 'glottis', 'tension'], EL_D = [0.5, 0.35, 0.5, 0, 0.5, 0.5, 0.5];
+    const elH = (k, s) => { let x = Math.imul(k ^ s, 0x9e3779b1) >>> 0; x ^= x >>> 15; x = Math.imul(x, 0x85ebca6b) >>> 0; x ^= x >>> 13; return (x >>> 8) / 16777216; };
+    R0.setParams = function (p) {
+      sp.call(this, p);
+      const q = this.p;
+      for (const [k, d0] of [['pgMouth', 0], ['pgFeel', 0]]) { if (q[k] === undefined) q[k] = d0; if (p && p[k] !== undefined) q[k] = clamp(num(p[k], q[k]), 0, 1); }
+      if (q.duo === undefined) q.duo = 0; if (p && p.duo !== undefined) q.duo = p.duo ? 1 : 0;
+      if (!this.elM) {   // once, never in the audio loop
+        this.elM = new Float64Array(8); this.elSv = new Float64Array(8); this.elRB = new Float32Array(4096); this.elW = 0; this.elG = 1; this.elGv = 1; this.elGA = 0;
+        this.elUp = false; this.elK = 0; this.elDl = 0; this.elSk = false; this.elTr = 1; this.elMin = 1; this.curLine = 0;
+        this.elIds = new Array(16).fill(null); this.elNotes = new Int32Array(16); this.elLns = new Int8Array(16); this.elInst = new Array(16).fill(null); this.elN = 0;
+      }
+    };
+    R0.elIn = function (li) {
+      const M = this.elM; if (!M) return;
+      if (!li || li.length < 8) { M.fill(0); return; }
+      for (let c = 0; c < 7; c++) { const a = li[c]; M[c] = a && a.length ? a[0] : 0; }
+      const g = li[7]; let mn = 0; if (g && g.length) for (let i = 0; i < g.length; i++) if (g[i] < mn) mn = g[i];
+      this.elGA = mn < -0.001 ? 1 : this.elGA * 0.98;   // the gate is in use while its lane dips
+    };
+    R0.baControl = function (v, I) {
+      const P = this.p, M = this.elM;
+      let on = false; if (M) for (let c = 0; c < 7; c++) if (M[c] !== 0) { on = true; break; }
+      const nudge = M && this.elGA > 0.01 && P.pgMouth > 0;
+      if (!on && !nudge) return ctl.call(this, v, I);
+      const S = this.elSv;
+      for (let c = 0; c < 7; c++) { const k = EL_K[c], b = P[k] === undefined ? EL_D[c] : P[k]; S[c] = b; let x = b + M[c];
+        if (nudge && c === 4) x += P.pgMouth * 0.5 * (this.elGv - 0.5);          // the pulse lifts the tongue (brighter), the trough lowers it
+        if (nudge && c === 2) x += P.pgMouth * 0.4 * (1 - this.elGv);            // and the troughs breathe
+        P[k] = x < 0 ? 0 : x > 1 ? 1 : x; }
+      try { ctl.call(this, v, I); } finally { for (let c = 0; c < 7; c++) P[EL_K[c]] = S[c]; }
+    };
+    // the gate: the lane's dip as a level (route amount = depth), with human time (push / pull, skipped pulses), 1 ms smoothed
+    R0.elGate = function (L, R, n, gch) {
+      if (!this.elM || this.elGA < 0.001) { this.elG = 1; this.elGv = 1; return; }
+      const P = this.p, sr = this.sr, rb = this.elRB, fe = P.pgFeel, k1 = 1 - baExp(-1 / (0.001 * sr));
+      let sum = 0, g = this.elG;
+      for (let i = 0; i < n; i++) {
+        const x = 1 + gch[i];
+        rb[this.elW] = x; const w = this.elW; this.elW = (w + 1) & 4095;
+        if (x < this.elMin) this.elMin = x;
+        if (!this.elUp && x > 0.5 + 0.5 * this.elMin + 0.02) {   // a pulse begins
+          this.elUp = true; this.elK++; this.elTr = this.elMin;
+          this.elDl = fe > 0 ? Math.round(fe * sr * 0.018 * elH(this.elK, 0x51)) : 0;
+          this.elSk = fe > 0 && elH(this.elK, 0xa7) < fe * 0.12;
+        } else if (this.elUp && x < 0.5 + 0.5 * this.elMin - 0.02) { this.elUp = false; this.elMin = x; }
+        let y = rb[(w - this.elDl) & 4095];
+        if (this.elSk && this.elUp) y = this.elTr;
+        g += (y - g) * k1; sum += g;
+        L[i] *= g; if (R !== L) R[i] *= g;
+      }
+      this.elMin += (1 - this.elMin) * 0.0005 * n;   // forgets an old trough slowly
+      this.elG = g; this.elGv = sum / n;
+    };
+    // DUO: each layer its own legato line
+    R0.baOn = function (id, note, vel) {
+      const P = this.p;
+      if (!P.duo || !this.elIds) return bOn.call(this, id, note, vel);
+      const I = INSTRUMENTS[P.inst], v01 = clamp(num(vel, 100) / 127, 0, 1), ln = this.curLine | 0;
+      let k = 0; for (let i = 0; i < this.elN; i++) if (this.elIds[i] !== id) { this.elIds[k] = this.elIds[i]; this.elNotes[k] = this.elNotes[i]; this.elLns[k] = this.elLns[i]; this.elInst[k] = this.elInst[i]; k++; }
+      this.elN = k; if (this.elN >= 16) { for (let i = 1; i < 16; i++) { this.elIds[i - 1] = this.elIds[i]; this.elNotes[i - 1] = this.elNotes[i]; this.elLns[i - 1] = this.elLns[i]; this.elInst[i - 1] = this.elInst[i]; } this.elN = 15; }
+      this.elIds[this.elN] = id; this.elNotes[this.elN] = note; this.elLns[this.elN] = ln; this.elInst[this.elN] = P.inst; this.elN++;
+      let v = null; for (const x of this.voices) if (x.active && x.ba && !(x.fade > 0) && x.inst === P.inst && (x.elLn | 0) === ln) { v = x; break; }
+      const legato = !!v && v.held;
+      if (!v) { v = this.alloc(); this.baInit(v, I); }
+      v.elLn = ln; v.id = id; v.note = note; v.age = ++this.age; v.inst = P.inst; v.active = true; v.fade = 0; v.gainNow = 1; v.sustained = false;
+      v.excite = BA_FROM_OLD[P.excite] || P.excite;
+      v.semiT = this.baSemi(I, note, v);
+      if (!v.started) v.semi = v.semiT;
+      if (!legato) { v.vel = v01; v.gT = 0; v.tongue = 1; v.pph = 0; v.started = true; }
+      v.held = true;
+    };
+    R0.baOff = function (id) {
+      if (!this.p.duo || !this.elIds) return bOff.call(this, id);
+      let at = -1; for (let i = 0; i < this.elN; i++) if (this.elIds[i] === id) { at = i; break; }
+      if (at >= 0) { for (let i = at + 1; i < this.elN; i++) { this.elIds[i - 1] = this.elIds[i]; this.elNotes[i - 1] = this.elNotes[i]; this.elLns[i - 1] = this.elLns[i]; this.elInst[i - 1] = this.elInst[i]; } this.elN--; this.elIds[this.elN] = null; this.elInst[this.elN] = null; }
+      let any = false;
+      for (const v of this.voices) {
+        if (!(v.active && v.ba && v.held && v.id === id)) continue;
+        any = true;
+        let j = this.elN - 1; while (j >= 0 && (this.elInst[j] !== v.inst || this.elLns[j] !== (v.elLn | 0))) j--;
+        if (j >= 0) { v.id = this.elIds[j]; v.note = this.elNotes[j]; v.semiT = this.baSemi(INSTRUMENTS[v.inst], v.note, v); }
+        else if (this.sustainOn) v.sustained = true; else this.release(v);
+      }
+      return at >= 0 || any || bOff.call(this, id);
+    };
+    R0.panic = function () { this.elN = 0; return pan.apply(this, arguments); };
+  }
+/*}F*//*F{*//*PL*/
+  /* THE MACROS (trial 88): each moves one family around where its dials sit (centre = no change). */
+  {
+    const R0 = RECore.prototype, sp = R0.setParams, ctl = R0.baControl, gate = R0.elGate;
+    const PL_M = ['mPulse', 'mFeel', 'mChamber', 'mBreath', 'mVoice', 'mSpace'];
+    // [macro, control, reach, default]
+    const PL_T = [[1, 'human', 0.8, 0.4], [1, 'pgFeel', 0.8, 0], [2, 'tongue', 0.8, 0.5], [2, 'glottis', 0.8, 0.5], [2, 'pgMouth', 0.8, 0],
+      [3, 'force', 0.6, 0.5], [3, 'air', 0.8, 0.5], [4, 'growl', 1.0, 0], [4, 'tension', 0.4, 0.5]];
+    const PL_S = new Float64Array(PL_T.length);
+    R0.setParams = function (p) {
+      sp.call(this, p);
+      for (const k of PL_M) { if (this.p[k] === undefined) this.p[k] = 0.5; if (p && p[k] !== undefined) this.p[k] = clamp(num(p[k], this.p[k]), 0, 1); }
+    };
+    R0.baControl = function (v, I) {
+      const P = this.p;
+      let on = false; for (let i = 1; i < 5; i++) if (P[PL_M[i]] !== 0.5) { on = true; break; }
+      if (!on) return ctl.call(this, v, I);
+      for (let i = 0; i < PL_T.length; i++) { const T = PL_T[i], k = T[1], b = P[k] === undefined ? T[3] : P[k]; PL_S[i] = b; const m = P[PL_M[T[0]]]; if (m === 0.5) continue; const x = b + (m - 0.5) * T[2]; P[k] = x < 0 ? 0 : x > 1 ? 1 : x; }
+      try { ctl.call(this, v, I); } finally { for (let i = 0; i < PL_T.length; i++) P[PL_T[i][1]] = PL_S[i]; }
+    };
+    R0.elGate = function (L, R, n, gch) {
+      const m = this.p.mPulse;
+      if (m !== undefined && m !== 0.5 && gch) { const k = 2 * m; for (let i = 0; i < n; i++) { const x = gch[i] * k; gch[i] = x < -1 ? -1 : x; } }
+      return gate.call(this, L, R, n, gch);
+    };
+  }
 /*}F*//*F{*//*DV*/
   /* DRUMS & VOICING (trial 61). BRIGHT: the voicing as it was (trial 60) bit for bit; off (the default), the re-voiced instruments. */
   {
@@ -1610,7 +1861,7 @@
       }
       process(inputs, outputs) {
         const o = outputs[0], L = o[0], R = o[1] || o[0], n = L.length, f0 = currentFrame;
-        let pos = 0;
+        let pos = 0;/*F{*//*EL*/ const eli = inputs[0]; this.core.elIn(eli);/*}F*/
         while (this.q.length) {
           const at = Math.round((this.q[0].time || 0) * sampleRate) - f0;
           if (at >= n) break;
@@ -1618,7 +1869,8 @@
           if (k > pos) { this.core.render(L, R, pos, k - pos); pos = k; }
           const m = this.q.shift();
           if (m.type === 'on') this.core.noteOn(m.id, m.note, m.vel);
-          else if (m.type === 'off') this.core.noteOff(m.id);
+/*F{*//*EL*/          else if (m.type === 'line') this.core.curLine = m.line | 0;
+/*}F*/          else if (m.type === 'off') this.core.noteOff(m.id);
           else if (m.type === 'sustain') this.core.sustain(m.on);
           else if (m.type === 'expr') this.core.setExpr(m);
           else if (m.type === 'choke') this.core.choke();
@@ -1628,7 +1880,7 @@
           if (this.core.activeVoices() === 0) { L.fill(0, pos); if (R !== L) R.fill(0, pos);/*F{*//*BM*/ this.core.idle(n - pos);/*}F*/ }
           else this.core.render(L, R, pos, n - pos);
         }
-        return true;
+/*F{*//*EL*/ if (eli && eli.length >= 8) this.core.elGate(L, R, n, eli[7]);/*}F*/        return true;
       }
     }
     registerProcessor('resonant-elements', ResonantElements);

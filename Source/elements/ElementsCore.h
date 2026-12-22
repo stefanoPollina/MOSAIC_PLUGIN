@@ -37,6 +37,11 @@ struct Params
     bool rhythm = false, rHas = false; double rHuman = 0.3, rAccel = 0, rTimer = 0, rCall = 0, rCycle = 1; int rN = 0;
     std::array<double, RY_MAX> rPos {}, rMs {}, rVel {}, rZone {}; std::array<int, RY_MAX> rKind {};
     double rGhost = 0, rGhLvl = 0.25, rGhFeel = 0; int rGhDiv = 4;
+    // THE CHAMBER (trials 85, 86, 89): TRACT, TENSION, TONGUE, GLOTTIS, CHEEK, FLARE, GLUE, VOICE interval; LANES (trial 87): PULSE GATE MOUTH, FEEL, DUO;
+    // THE MACROS (trial 88): PULSE, FEEL, CHAMBER, BREATH, VOICE, SPACE (centre = no change)
+    bool tract = false; double tension = 0.5, tongue = 0.5, glottis = 0.5, cheek = 0.5, flare = 0, glue = 0; int vInt = 0;
+    double pgMouth = 0, pgFeel = 0; bool duo = false;
+    double mPulse = 0.5, mFeel = 0.5, mChamber = 0.5, mBreath = 0.5, mVoice = 0.5, mSpace = 0.5;
     bool rSeq = false, rLowC = false; int rNote = 40;   // HOLD TIME, ROLL WINDOW, PRESSURE and BEND DEPTH   // TONE: a resonant low-pass after the voices (cutoff 0..1 = 40 Hz .. 20 kHz)
 };
 int holdAuto (int inst);   // the held gesture AUTO picks for an instrument (-1: none)
@@ -62,6 +67,10 @@ public:
     void idle (int n);                 // silence: nothing renders, but the clock and the mouth's beat go on
     void mouthSync (double beat);      // the SEQ's beat at this sample (the rhythmic mouth locks to it)
     void render (float* L, float* R, int off, int n);   // writes frames [off, off + n)
+    // LANES PLAY ELEMENTS (trial 87): the synth's 8 lane channels for this block (nullptr / fewer than 8: none), then the gate on the block's output
+    void elIn (const float* const* li, int nch, int n);
+    void elGate (float* L, float* R, int n, float* gch);   // gch: the gate lane (PULSE may scale it in place)
+    int curLine = 0;   // DUO: the layer the next note comes from (0 A, 1 B)
 
 private:
     // the engine before trial 63 (ElementsCore.cpp), and the layers the page wraps round it (ElementsRhythm.cpp)
@@ -117,6 +126,11 @@ private:
         double le = 0, ln1 = 0, ln2 = 0, ln3 = 0, ln4 = 0, ln5 = 0, lA = 0, lR = 0, lH = 0, lL = 0;
         std::array<double, 6> rtX {}; std::array<double, 3> rtc {}, rts {}; double rtE = 0, rtV = 0, rtD = 0, rtP = 0, rtl1 = 0, rtl2 = 0, rtLA = 0;
         double lowA = 0, lowF = 0, lowSw = 0, lowS = 1, lowSD = 0, lowD = 0, lowPh = 0, lowR = 1; int lowAt = 0, lowAtN = 1, lowC = 0;
+        // trial 83: the breath-rest clock and the lip tamer; trial 85: the mouth's tube (two buffers each way, swapped every sample); trial 87: DUO's line
+        bool brHas = false; double brT = 0, tm1 = 0, tm2 = 0, tmEh = 0, tmEa = 0;
+        std::array<std::array<double, 64>, 2> wgFw {}, wgBw {}; std::array<double, 64> wgR {}; std::array<double, 5> wgW {}; int wgPar = 0, wgN = 0; bool wgOn = false;
+        double wgPm = 0, wgZm = 1, wgRg = 0.8, wgGl = 0, wgGc = 0.02, wgDl = 0, wgDc = 0.03, wgD2 = 0, wgD3 = 0, wgOut = 0;
+        int elLn = 0;
     };
     double sr; uint32_t rng; Params P; std::array<Voice, NV> voices; long long ageCount = 0, ver = 0; bool sustainOn = false;
     double w1c, w1s, w2c, w2s;
@@ -157,7 +171,18 @@ private:
     void baInit (Voice& v, const Instrument& I);
     void baOn (uint64_t id, int note, double vel);
     bool baOff (uint64_t id);
-    void baControl (Voice& v, const Instrument& I);
+    void baOn0 (uint64_t id, int note, double vel);
+    bool baOff0 (uint64_t id);
+    void baControl (Voice& v, const Instrument& I);     // the chain: MACROS -> LANES -> core (+ mouth) -> TRACT -> CHAMBER controls -> TONGUE ON THE PHRASE
+    void baControlEl (Voice& v, const Instrument& I);
+    void baControlIn (Voice& v, const Instrument& I);
+    void baControl0 (Voice& v, const Instrument& I);
+    void tractControl (Voice& v, const Instrument& I);
+    void chamberControl (Voice& v, const Instrument& I);
+    void tonguePhrase (Voice& v, const Instrument& I);
+    // LANES (trial 87)
+    std::array<double, 8> elM {}, elSv {}; std::array<float, 4096> elRB {}; int elW = 0, elK = 0, elDl = 0, elN = 0; double elG = 1, elGv = 1, elGA = 0, elTr = 1, elMin = 1; bool elUp = false, elSk = false;
+    std::array<uint64_t, 16> elIds {}; std::array<int, 16> elNotes {}, elLns {}, elInst {};
     void baRender (Voice& v, float* L, float* R, int off, int n);
     void mouthControl (Voice& v, const Instrument& I);
     double bpHum (Voice& v);

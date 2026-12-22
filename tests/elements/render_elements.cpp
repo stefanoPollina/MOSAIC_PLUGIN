@@ -59,6 +59,12 @@ int main (int argc, char** argv)
             bl ("rhythm", P.rhythm); bl ("rSeq", P.rSeq); bl ("rLowC", P.rLowC);
             d ("rHuman", P.rHuman); d ("rAccel", P.rAccel); d ("rTimer", P.rTimer); d ("rCall", P.rCall); d ("rCycle", P.rCycle); d ("rGhost", P.rGhost); d ("rGhLvl", P.rGhLvl); d ("rGhFeel", P.rGhFeel);
             if (p["rGhDiv"].type == json::Value::Number) P.rGhDiv = (int) p["rGhDiv"].num;
+            // trials 85-88
+            bl ("tract", P.tract); bl ("duo", P.duo);
+            d ("tension", P.tension); d ("tongue", P.tongue); d ("glottis", P.glottis); d ("cheek", P.cheek); d ("flare", P.flare); d ("glue", P.glue);
+            d ("pgMouth", P.pgMouth); d ("pgFeel", P.pgFeel);
+            d ("mPulse", P.mPulse); d ("mFeel", P.mFeel); d ("mChamber", P.mChamber); d ("mBreath", P.mBreath); d ("mVoice", P.mVoice); d ("mSpace", P.mSpace);
+            if (p["vInt"].type == json::Value::Number) P.vInt = (int) std::floor (p["vInt"].num + 0.5);
             if (p["rNote"].type == json::Value::Number) P.rNote = (int) std::floor (p["rNote"].num + 0.5);
             if (p["rPos"].isArray() && p["rMs"].isArray() && p["rVel"].isArray() && p["rZone"].isArray() && p["rKind"].isArray())
             {
@@ -75,20 +81,30 @@ int main (int argc, char** argv)
         struct E { long long f; int type; uint64_t id; int note; double vel; json::Value p; }; std::vector<E> ev;   // type 0 on, 1 off, 2 params
         for (const auto& e : C["events"].arr)
         {
-            std::hash<std::string> h; const int t = e[1].str == "on" ? 0 : e[1].str == "params" ? 2 : e[1].str == "expr" ? 3 : e[1].str == "sync" ? 4 : 1;
-            ev.push_back ({ (long long) std::floor (e[0].num * SR + 0.5), t, t >= 2 ? 0 : e[2].str == "seq" ? elements::Core::SEQ_ID : h (e[2].str), (int) e[3].num, t == 4 ? e[2].num : e[4].num, t >= 2 && t != 4 ? e[2] : json::Value() });
+            std::hash<std::string> h; const int t = e[1].str == "on" ? 0 : e[1].str == "params" ? 2 : e[1].str == "expr" ? 3 : e[1].str == "sync" ? 4 : e[1].str == "line" ? 5 : e[1].str == "lanes" ? 6 : 1;
+            ev.push_back ({ (long long) std::floor (e[0].num * SR + 0.5), t, t >= 2 ? 0 : e[2].str == "seq" ? elements::Core::SEQ_ID : h (e[2].str), t >= 2 ? 0 : (int) e[3].num, t == 4 || t == 5 ? e[2].num : t >= 2 ? 0 : e[4].num, t >= 2 && t != 4 && t != 5 ? e[2] : json::Value() });
         }
-        size_t q = 0;
+        size_t q = 0; bool lanes = false; double lm[7] = {}, gd = 0; long long gp = 1; std::vector<float> lb (8 * 128); const float* li[8];
         for (int f0 = 0; f0 < N; f0 += 128)
         {
             int pos = 0; const int n = std::min (128, N - f0);
+            if (lanes)
+            {
+                for (int k = 0; k < 7; ++k) { for (int i = 0; i < n; ++i) lb[(size_t) (k * 128 + i)] = (float) lm[k]; li[k] = lb.data() + k * 128; }
+                for (int i = 0; i < n; ++i) lb[(size_t) (7 * 128 + i)] = ((f0 + i) % gp) >= gp / 2.0 ? (float) -gd : 0.0f;
+                li[7] = lb.data() + 7 * 128; core.elIn (li, 8, n);
+            }
+            else core.elIn (nullptr, 0, n);
             while (q < ev.size()) { const long long at = ev[q].f - f0; if (at >= n) break; const int k = (int) std::max<long long> (pos, at);
                 if (k > pos) { core.render (L.data() + f0, R.data() + f0, pos, k - pos); pos = k; }
                 if (ev[q].type == 0) core.noteOn (ev[q].id, ev[q].note, ev[q].vel); else if (ev[q].type == 2) { P = apply (P, ev[q].p); core.setParams (P); }
                 else if (ev[q].type == 4) core.mouthSync (ev[q].vel);
+                else if (ev[q].type == 5) core.curLine = (int) ev[q].vel;
+                else if (ev[q].type == 6) { lanes = true; for (int k = 0; k < 7; ++k) lm[k] = ev[q].p["m"][(size_t) k].num; gd = ev[q].p["gd"].num; gp = (long long) ev[q].p["gp"].num; }
                 else if (ev[q].type == 3) { if (ev[q].p["press"].type == json::Value::Number) core.setPressureExpr (ev[q].p["press"].num); if (ev[q].p["bend"].type == json::Value::Number) core.setBend (ev[q].p["bend"].num); }
                 else core.noteOff (ev[q].id); ++q; }
             if (pos < n) { if (core.activeVoices() > 0) core.render (L.data() + f0, R.data() + f0, pos, n - pos); else core.idle (n - pos); }
+            if (lanes) core.elGate (L.data() + f0, R.data() + f0, n, lb.data() + 7 * 128);
         }
         std::vector<float> o; o.insert (o.end(), L.begin(), L.end()); o.insert (o.end(), R.begin(), R.end());
         const std::string path = std::string (argv[2]) + "/" + C["name"].str + ".f32";

@@ -197,5 +197,27 @@ int main()
         std::printf ("info  naf: plain %.4f, with LOW SUB %.4f\n", plain, sub);
         check (sub > plain * 1.05, "ENHANCE on a breath instrument: LOW SUB from the patch adds to it");
     }
+    {   // trials 85-88: the CHAMBER from the patch, the voice's lanes and PULSE GATE through setLanes, DUO's two lines from layers A and B
+        auto didj = [&] (const char* e, int gate, std::vector<std::pair<int, int>> keys) {
+            ElementsHost x; x.prepare (48000); x.setPatch (lab (e)); long long fx = 0; play (x, 48000, 0.01, fx);
+            for (auto [n, ly] : keys) x.noteOn ((uint32_t) (n * 10 + ly), n, 100, ly, fx / 48000.0);
+            static float ln[8][128]; const float* lp[8]; for (int c = 0; c < 8; ++c) lp[c] = ln[c];
+            std::vector<float> out; for (int q = 0; q < 375; ++q) { float a[128] {}, b[128] {}, c[128] {}, d2[128] {};
+                for (int i = 0; i < 128; ++i) { for (int c = 0; c < 7; ++c) ln[c][i] = 0; ln[7][i] = gate && ((fx + i) % 9600) >= 4800 ? -1.0f : 0.0f; }
+                x.setLanes (lp); x.process (a, b, c, d2, fx); fx += 128; for (int i = 0; i < 128; ++i) out.push_back (a[i]); }
+            return out; };
+        auto rms = [] (const std::vector<float>& v, size_t a, size_t b) { double s = 0; for (size_t i = a; i < b; ++i) s += (double) v[i] * v[i]; return std::sqrt (s / (double) (b - a)); };
+        const char* D = ",\"inst\":\"didgeridoo\",\"excite\":\"blow\"";
+        const auto plain = didj (D, 0, { { 36, 0 } }), tract = didj ((std::string (D) + ",\"tract\":true,\"glottis\":0.9").c_str(), 0, { { 36, 0 } });
+        double d = 0; for (size_t i = 0; i < plain.size(); ++i) d = std::max (d, (double) std::abs (plain[i] - tract[i]));
+        check (d > 0.05, "TRACT and GLOTTIS from the patch change the didgeridoo");
+        const auto gated = didj (D, 1, { { 36, 0 } });
+        double open = 0, shut = 1e9; for (size_t w = 24000; w + 2000 < 33600; w += 400) { const double r = rms (gated, w, w + 2000); open = std::max (open, r); shut = std::min (shut, r); }   // over one gate period
+        std::printf ("info  PULSE GATE: open %.4f shut %.5f\n", open, shut);
+        check (open > 0.02 && shut < open * 0.05, "PULSE GATE: the voice's gate lane (setLanes) opens and shuts Resonant");
+        const auto one = didj (",\"inst\":\"naf\",\"excite\":\"blow\",\"duo\":false", 0, { { 60, 0 }, { 67, 1 } }), two = didj (",\"inst\":\"naf\",\"excite\":\"blow\",\"duo\":true", 0, { { 60, 0 }, { 67, 1 } });
+        std::printf ("info  DUO: one line %.4f, two lines %.4f\n", rms (one, 24000, 48000), rms (two, 24000, 48000));
+        check (rms (two, 24000, 48000) > rms (one, 24000, 48000) * 1.2, "DUO: layers A and B play two lines (one line without it)");
+    }
     std::printf ("%s\n", fails ? "SOME CHECKS FAILED" : "all checks pass"); return fails ? 1 : 0;
 }

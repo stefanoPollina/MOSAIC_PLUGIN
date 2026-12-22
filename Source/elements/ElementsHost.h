@@ -36,6 +36,7 @@ public:
     bool replaces() const { return solo.load(); }   // SOLO: Mosaic's own voices (and WAVE's and FORMULA's) do not start
     int activeVoices() const { return voicesSounding.load(); }
     // 128 frames from `frame`: adds Elements into bus (BUS on) or into dry (BUS off)
+    void setLanes (const float* const* ch8);   // trial 87: the voice's lanes 4-10 and the gate for this quantum (nullptr: none), before process
     void process (float* busL, float* busR, float* dryL, float* dryR, long long frame);
     // the MOD matrix (trial 56): offsets on FORCE POSITION DAMP WATER CUTOFF RESO MATERIAL SIZE DECAY BEAT (+-1, clamped 0..1); the knobs stay put
     void setMod (const double* off10);

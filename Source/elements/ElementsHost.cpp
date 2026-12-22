@@ -80,6 +80,13 @@ Lab parseLab (const std::string& s)
     }
     L.p.rGhost = num ("rGhost", 0, 0, 1); L.p.rGhLvl = num ("rGhLvl", 0.25, 0, 1); L.p.rGhFeel = num ("rGhFeel", 0, -40, 40);
     { const int dv = (int) num ("rGhDiv", 4, 0, 99); L.p.rGhDiv = dv; }
+    // THE CHAMBER (trials 85, 86), LANES (87), MACROS (88)
+    L.p.tract = v["tract"].truthy(); L.p.duo = v["duo"].truthy();
+    L.p.tension = num ("tension", 0.5, 0, 1); L.p.tongue = num ("tongue", 0.5, 0, 1); L.p.glottis = num ("glottis", 0.5, 0, 1); L.p.cheek = num ("cheek", 0.5, 0, 1);
+    L.p.flare = num ("flare", 0, 0, 1); L.p.glue = num ("glue", 0, 0, 1); L.p.vInt = (int) std::floor (num ("vInt", 0, 0, 3) + 0.5);
+    L.p.pgMouth = num ("pgMouth", 0, 0, 1); L.p.pgFeel = num ("pgFeel", 0, 0, 1);
+    L.p.mPulse = num ("mPulse", 0.5, 0, 1); L.p.mFeel = num ("mFeel", 0.5, 0, 1); L.p.mChamber = num ("mChamber", 0.5, 0, 1); L.p.mBreath = num ("mBreath", 0.5, 0, 1);
+    L.p.mVoice = num ("mVoice", 0.5, 0, 1); L.p.mSpace = num ("mSpace", 0.5, 0, 1);
     L.p.rSeq = v["rSeq"].truthy(); L.p.rLowC = v["rLowC"].truthy(); L.p.rNote = (int) std::floor (num ("rNote", 40, 12, 96) + 0.5);
     return L;
 }
@@ -91,7 +98,8 @@ struct ElementsHost::Impl
     std::mutex pendMx; bool pendNew = false; Lab pend; std::string lastJson = "\x01";
     Lab lab; bool started = false;
     double out = 0, outA = 0; long long panicAt = -1;   // the page's output gain (setTargetAtTime 20 ms) and its panic 200 ms after off
-    struct Ev { long long frame; int type; uint32_t id; int note; double vel; bool on; };   // type 0 on, 1 off, 2 sustain, 3 wheel, 4 aftertouch, 5 bend, 6 CC2 breath, 7 mouth sync (value in vel)
+    const float* lanes[8] {}; bool lanesSet = false; std::array<float, 128> gq {};   // trial 87: the synth's lanes 4-10 and the gate (its output 2)
+    struct Ev { long long frame; int type; uint32_t id; int note; double vel; bool on; };   // type 8: DUO's line (layer in note); type 0 on, 1 off, 2 sustain, 3 wheel, 4 aftertouch, 5 bend, 6 CC2 breath, 7 mouth sync (value in vel)
     double wheel = 0, touch = 0, breathCC = 0;
     std::vector<Ev> q;
     struct Recent { int note; uint32_t id; double t; }; std::array<Recent, 128> recent {}; std::vector<uint32_t> alias;
@@ -130,7 +138,12 @@ void ElementsHost::noteOn (uint32_t id, int note, double vel, int layer, double 
     auto& r = d->recent[(size_t) note];
     if (r.note == note && std::abs (r.t - time) < 0.004 && r.id != id) { if (d->alias.size() < 128) d->alias.push_back (id); return; }   // the other layer's copy of the key
     r = { note, id, time };
-    if (d->q.size() < 512) d->q.push_back ({ (long long) std::floor (time * d->sr + 0.5), 0, id, note, vel, false });
+    const long long f = (long long) std::floor (time * d->sr + 0.5);
+    if (d->q.size() < 511) { d->q.push_back ({ f, 8, 0, layer == 1 ? 1 : 0, 0, false }); d->q.push_back ({ f, 0, id, note, vel, false }); }   // the page posts 'line' then 'on'
+}
+void ElementsHost::setLanes (const float* const* ch8)
+{
+    d->lanesSet = ch8 != nullptr; for (int c = 0; c < 8; ++c) d->lanes[c] = ch8 ? ch8[c] : nullptr;
 }
 void ElementsHost::noteOff (uint32_t id, double time)
 {
@@ -187,6 +200,7 @@ void ElementsHost::process (float* busL, float* busR, float* dryL, float* dryR, 
     solo = D.lab.on && D.lab.soloMode;
     if (! D.started) { voicesSounding = 0; return; }
     if (D.panicAt >= 0 && frame >= D.panicAt) { D.core->panic(); D.panicAt = -1; }
+    D.core->elIn (D.lanesSet ? D.lanes : nullptr, D.lanesSet ? 8 : 0, 128);   // the page: the worklet's input 0 at the top of each quantum
     std::stable_sort (D.q.begin(), D.q.end(), [] (const Impl::Ev& a, const Impl::Ev& b) { return a.frame < b.frame; });
     int pos = 0; size_t used = 0;
     while (used < D.q.size())
@@ -198,6 +212,7 @@ void ElementsHost::process (float* busL, float* busR, float* dryL, float* dryR, 
         if (e.type == 0) D.core->noteOn (e.id, e.note, e.vel); else if (e.type == 1) D.core->noteOff (e.id); else if (e.type == 2) D.core->sustain (e.on);
         else if (e.type == 5) D.core->setBend (e.vel);
         else if (e.type == 7) D.core->mouthSync (e.vel);
+        else if (e.type == 8) D.core->curLine = e.note;
         else { (e.type == 3 ? D.wheel : e.type == 6 ? D.breathCC : D.touch) = std::max (0.0, std::min (1.0, e.vel)); D.core->setPressureExpr (std::max (std::max (D.wheel, D.touch), D.breathCC)); }
         ++used;
     }
@@ -207,6 +222,7 @@ void ElementsHost::process (float* busL, float* busR, float* dryL, float* dryR, 
         if (D.core->activeVoices() == 0) { std::fill (D.L.begin() + pos, D.L.end(), 0.f); std::fill (D.R.begin() + pos, D.R.end(), 0.f); D.core->idle (128 - pos); }
         else D.core->render (D.L.data(), D.R.data(), pos, 128 - pos);
     }
+    if (D.lanesSet && D.lanes[7] != nullptr) { std::copy (D.lanes[7], D.lanes[7] + 128, D.gq.begin()); D.core->elGate (D.L.data(), D.R.data(), 128, D.gq.data()); }   // the PULSE GATE
     voicesSounding = D.core->activeVoices();
     // EL LEVEL: the peak of the last 1024 samples (the page's analyser window), falling x0.9 per 16 ms
     { float pk = 0; for (int i = 0; i < 128; ++i) { D.win[(size_t) D.winPos] = std::max (std::abs (D.L[(size_t) i]), std::abs (D.R[(size_t) i])); D.winPos = (D.winPos + 1) & 1023; }

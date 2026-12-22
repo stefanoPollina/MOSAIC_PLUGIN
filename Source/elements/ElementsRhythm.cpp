@@ -111,7 +111,7 @@ void Core::noteOffRy (uint64_t id)
     }
     noteOffB (id);
 }
-void Core::panic() { ryHeld.clear(); ryRun = false; ryCall = 0; panicB(); }
+void Core::panic() { elN = 0; ryHeld.clear(); ryRun = false; ryCall = 0; panicB(); }
 int Core::activeRy() const { const int n = activeB(); return n > 0 ? n : ryRun || ryCall ? 1 : 0; }
 
 // the CALLBACK: a rolling burst for 3.8 s, 9 -> 18 strokes a second, softer to full, the hands alternating centre and mid ring
