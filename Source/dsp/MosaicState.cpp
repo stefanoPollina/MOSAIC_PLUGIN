@@ -24,6 +24,12 @@ double beatsOf (const json::Value& v)
     if (v.type != json::Value::String) return 0.25;
     auto it = B.find (v.str); return it == B.end() ? 0.25 : it->second;
 }
+FiltType filtType (const json::Value& t)
+{
+    if (t.type != json::Value::String || t.str.empty()) return FiltType::missing;
+    const auto& s = t.str;
+    return s == "lowpass" ? FiltType::lowpass : s == "highpass" ? FiltType::highpass : s == "bandpass" ? FiltType::bandpass : s == "notch" ? FiltType::notch : s == "comb" ? FiltType::comb : s == "formant" ? FiltType::formant : s == "drip" ? FiltType::drip : FiltType::other;
+}
 int destOf (const json::Value& v)
 {
     if (v.type != json::Value::String || v.str.empty()) return D_none;
@@ -64,6 +70,7 @@ void lfo (Lfo& l, const json::Value& v)
     if (l.hasSeq)
     {
         l.seq.on = q["on"].truthy(); l.seq.length = num (q["length"]); l.seq.slew = num (q["slew"]); l.seq.beats = beatsOf (q["div"]); l.seq.bi = q["bi"].truthy();
+        l.seq.fs = q["fs"].truthy(); l.seq.ea = num (q["ea"]); l.seq.ed = num (q["ed"]);
         const auto& st = q["steps"];
         for (size_t i = 0; i < st.size(); ++i)
         {
@@ -71,7 +78,9 @@ void lfo (Lfo& l, const json::Value& v)
             k.t = s["t"].truthy(); k.p = num (s["p"]); k.s = num (s["s"]); k.v = num (s["v"]); k.r = num (s["r"]); k.mo = num (s["mo"]);
             const auto& ly = s["l"]; k.l = ly.type == json::Value::String && ! ly.str.empty() ? (ly.str == "AB" ? StepLayer::AB : ly.str == "A" ? StepLayer::A : StepLayer::B) : StepLayer::any;
             const auto& m = s["m"]; const std::string ms = m.type == json::Value::String && ! m.str.empty() ? m.str : "wave";
-            k.m = ms == "mul" ? StepMode::mul : ms == "step" ? StepMode::step : ms == "rand" ? StepMode::rand : ms == "off" ? StepMode::off : StepMode::wave;
+            k.m = ms == "wave" ? StepMode::wave : ms == "mul" ? StepMode::mul : ms == "step" ? StepMode::step : ms == "rand" ? StepMode::rand : ms == "off" ? StepMode::off : ms == "env" ? StepMode::env : StepMode::other;
+            k.f = filtType (s["f"]);
+            { const auto& P = s["pl"]; if (P.isObject()) { k.hasPl = true; for (const auto& kv : P.obj) { const int id = filterFieldId (kv.first); if (id && kv.second.type == json::Value::Number && std::isfinite (kv.second.num)) k.pl.emplace_back (id, kv.second.num); } } }
             k.w = lfoWave (s["w"]);
             l.seq.steps.push_back (k);
         }
@@ -83,11 +92,9 @@ void layer (Layer& L, const json::Value& v)
     L.disabled = v["enabled"].type == json::Value::Bool && ! v["enabled"].b;
     env (L.amp, v["amp"]); env (L.filt, v["filt"]);
     const auto& f = v["filter"]; auto& F = L.filter;
-    {
-        const auto& t = f["type"];
-        if (t.type != json::Value::String || t.str.empty()) F.type = FiltType::missing;
-        else { const auto& s = t.str; F.type = s == "lowpass" ? FiltType::lowpass : s == "highpass" ? FiltType::highpass : s == "bandpass" ? FiltType::bandpass : s == "notch" ? FiltType::notch : s == "comb" ? FiltType::comb : s == "formant" ? FiltType::formant : s == "drip" ? FiltType::drip : FiltType::other; }
-    }
+    F.type = filtType (f["type"]);
+    F.deess = num (f["deess"]); F.deessF = num (f["deessF"]); F.dsat = num (f["dsat"]);
+    F.stype = filtType (f["stype"]); F.scut = num (f["scut"]); F.sres = num (f["sres"]);
     F.cutoff = num (f["cutoff"]); F.res = num (f["res"]); F.env = num (f["env"]); F.lfo = num (f["lfo"]); F.key = num (f["key"]); F.drive = num (f["drive"]);
     F.slope = num (f["slope"]); F.comb = num (f["comb"]); F.vowel = num (f["vowel"]);
     F.ping = num (f["ping"]); F.sweep = num (f["sweep"]); F.fall = num (f["fall"]); F.bubble = num (f["bubble"]); F.fm = num (f["fm"]);
@@ -115,13 +122,28 @@ int xDest (const std::string& n)
         { "sub1", 9 }, { "sub2", 10 }, { "sub3", 11 }, { "pd", 12 }, { "drive", 13 }, { "vowel", 14 }, { "pitch1", 15 }, { "pitch2", 16 }, { "pitch3", 17 }, { "pwm1", 18 },
         { "pwm2", 19 }, { "pwm3", 20 }, { "ping", 21 }, { "sweep", 22 }, { "fall", 23 }, { "bubble", 24 }, { "dwob", 25 }, { "comb", 26 }, { "xmod2", 27 }, { "xmod3", 28 },
         { "ring1", 29 }, { "sync1", 30 }, { "fmratio", 31 }, { "slope", 32 }, { "fenv", 33 }, { "fkey", 34 }, { "chirp", 35 }, { "dwidth", 36 }, { "density", 37 },
-        { "dsize", 38 }, { "dguard", 39 } };
+        { "dsize", 38 }, { "dguard", 39 }, { "deess", 100 }, { "deessf", 101 }, { "dsat", 102 } };   // trial 76: the DRIP DE-ESS / SAT routes (the page's 40-42; 40-51 and 60-89 are taken here)
     auto it = X.find (n); return it == X.end() ? 0 : it->second;
+}
+
+static const char* FILTER_FIELDS[] = { nullptr, "cutoff", "res", "env", "lfo", "key", "drive", "slope", "comb", "vowel", "ping", "sweep", "fall", "bubble", "fm",
+    "chirp", "dwidth", "density", "dsize", "dguard", "deess", "deessF", "dsat", "scut", "sres" };
+int filterFieldId (const std::string& k)
+{
+    for (int i = 1; i < (int) (sizeof FILTER_FIELDS / sizeof FILTER_FIELDS[0]); ++i) if (k == FILTER_FIELDS[i]) return i;
+    return 0;
+}
+void setFilterField (Filter& f, int id, double v)
+{
+    double* p[] = { nullptr, &f.cutoff, &f.res, &f.env, &f.lfo, &f.key, &f.drive, &f.slope, &f.comb, &f.vowel, &f.ping, &f.sweep, &f.fall, &f.bubble, &f.fm,
+                    &f.chirp, &f.dwidth, &f.density, &f.dsize, &f.dguard, &f.deess, &f.deessF, &f.dsat, &f.scut, &f.sres };
+    if (id > 0 && id < (int) (sizeof p / sizeof p[0])) *p[id] = v;
 }
 
 State stateFromJson (const json::Value& v)
 {
     State S; S.present = v.isObject(); if (! S.present) return S;
+    S.glideAll = num (v["glideAll"]);
     S.bendRange = num (v["bendRange"]); S.detune = num (v["detune"]); S.unison = num (v["unison"]); S.bpm = num (v["bpm"]); S.duck = num (v["duck"]); S.duckRel = num (v["duckRel"]); S.duckShape = num (v["duckShape"]); S.duckRate = num (v["duckRate"]);
     { const auto& K = v["comb"]; if (K.isObject()) { S.combOn = true; S.combTune = K["tune"].numOr (0.35); S.combFb = K["fb"].numOr (0.55); S.combMix = K["mix"].numOr (0.35); } }
     { const auto& E = v["envf"]; if (E.isObject()) { S.envOn = true; S.envSens = E["sens"].numOr (0.65); S.envRes = E["res"].numOr (0.48); S.envRange = E["range"].numOr (0.55); } }

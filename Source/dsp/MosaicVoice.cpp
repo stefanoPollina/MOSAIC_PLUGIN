@@ -114,7 +114,7 @@ inline int l8Scan (const std::vector<Route>& rs, bool has)
     {
         if (! ro.valid) continue;
         f |= ro.t == 1 ? 2 : ro.t == 2 ? 4 : ro.t == 3 ? 8 : 1;
-        if (ro.d >= 1 && ro.d <= 39) f |= 32; else if (ro.d == D_gate) f |= 64; else if (ro.d == D_drip) f |= 128;
+        if ((ro.d >= 1 && ro.d <= 39) || (ro.d >= 100 && ro.d <= 102)) f |= 32; else if (ro.d == D_gate) f |= 64; else if (ro.d == D_drip) f |= 128;
     }
     return f;
 }
@@ -475,7 +475,7 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                 const ModSlot& slot = S->mod[(size_t) s];
                 if (! slot.present || ! (slot.amount != 0 && slot.amount == slot.amount)) continue;
                 const int n = slot.src.lfoN; if (n >= 0 && n < 8) matUse |= 1 << n;
-                if (slot.dest >= 1 && slot.dest <= 39) xAny = true; else if (slot.dest == D_gate) gateUsed = true;
+                if ((slot.dest >= 1 && slot.dest <= 39) || (slot.dest >= 100 && slot.dest <= 102)) xAny = true; else if (slot.dest == D_gate) gateUsed = true;
             }
             const double bpm = OR (S->bpm, 120);
             for (int g = 0; g < 16; ++g)
@@ -503,10 +503,58 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                         sRand[g] = l8hash (absK, g + 64) * 2 - 1;
                         const double sl = st.s == st.s ? st.s : OR (q.slew, 0);
                         sCoef[g] = sl > 0.001 ? 1 - std::exp (-1 / (std::max (0.0005, sl * sd * (back + 1) / 3) * sr)) : 1;
+                        {   // trial 75: GLIDE scales every lane's slew (0.5 = as set)
+                            const double gAll = S->glideAll;
+                            if (gAll == gAll && gAll != 0.5 && gAll >= 0 && gAll <= 1)
+                            { const double sl2 = gAll < 0.5 ? sl * gAll * 2 : sl + (1 - sl) * (gAll - 0.5) * 2; sCoef[g] = sl2 > 0.001 ? 1 - std::exp (-1 / (std::max (0.0005, sl2 * sd * (back + 1) / 3) * sr)) : 1; }
+                        }
+                        const int tgL = st.l == StepLayer::any || st.l == StepLayer::AB ? 3 : st.l == StepLayer::A ? 1 : 2;
+                        if (! sT0On) { sT0On = true; fsO[0] = fsO[1] = FiltType::missing; lyUse[0] = lyUse[1] = false; lyDirty = true; plO[0] = plO[1] = PlLock {}; }
+                        sT0[g] = t;
+                        if (q.fs)
+                        {   // trial 77: the step switches its layers' filter type
+                            const FiltType ty = sOk[g] && st.f != FiltType::missing ? st.f : FiltType::missing;
+                            for (int li = 0; li < 2; ++li) if ((tgL & (1 << li)) && fsO[li] != ty) { fsO[li] = ty; lyDirty = true; }
+                        }
+                        {   // trial 78: parameter locks
+                            const bool has = sOk[g] && st.hasPl;
+                            for (int li = 0; li < 2; ++li)
+                            {
+                                if (! (tgL & (1 << li))) continue;
+                                PlLock& cur = plO[li];
+                                if (has) { if (! cur.st || cur.g != g || cur.st != &st) { cur.g = g; cur.st = &st; lyDirty = true; } }
+                                else if (cur.st && cur.g == g) { cur = PlLock {}; lyDirty = true; }
+                            }
+                        }
                     }
                 }
             }
             const bool l8On = matUse > 3 || anyCf != 0;
+            if (sT0On && (lyDirty || lyState != S))
+            {   // trials 77-78: the layers as the lane steps have them (filter type switched, settings locked)
+                if (lyState != S)
+                {
+                    bool any = false;
+                    for (int g2 = 0; g2 < 16; ++g2)
+                    {
+                        const Lfo* c2 = g2 < 8 ? (lfos && lfos[g2].present ? &lfos[g2] : nullptr) : (lfoB8 && lfoB8[g2 - 8].present ? &lfoB8[g2 - 8] : nullptr);
+                        if (c2 && c2->hasSeq && c2->seq.on && c2->seq.fs) any = true;
+                    }
+                    fsAny = any; if (! any) fsO[0] = fsO[1] = FiltType::missing;
+                }
+                lyDirty = false; lyState = S;
+                for (int li = 0; li < 2; ++li)
+                {
+                    const Layer& L0 = li ? S->B : S->A; const FiltType o = fsO[li];
+                    lyUse[li] = o != FiltType::missing && L0.present && o != L0.filter.type;
+                    if (lyUse[li]) { lyO[li] = L0; lyO[li].filter.type = o; }
+                    if (plO[li].st && L0.present)
+                    {
+                        if (! lyUse[li]) { lyO[li] = L0; lyUse[li] = true; }
+                        for (const auto& kv : plO[li].st->pl) setFilterField (lyO[li].filter, kv.first, kv.second);
+                    }
+                }
+            }
             const bool xGate = xAny || gateUsed;
             const USeq& U = S->lfoSeq;
             const bool uOn = U.present && U.on && U.hasGrid;
@@ -531,7 +579,7 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
             {
                 Voice& voice = *vp;
                 if (! voice.active) continue;
-                const Layer* layer = voice.layer == 1 ? (S->B.present ? &S->B : nullptr) : (S->A.present ? &S->A : nullptr);
+                const Layer* layer = lyUse[voice.layer == 1 ? 1 : 0] ? &lyO[voice.layer == 1 ? 1 : 0] : voice.layer == 1 ? (S->B.present ? &S->B : nullptr) : (S->A.present ? &S->A : nullptr);
                 if (! layer) { silence (voice); continue; }
                 if (layer->disabled) voice.gate = false;
                 voice.age++;
@@ -618,7 +666,17 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                                 else if (mode == StepMode::step) y = open ? (q.bi ? v * 2 - 1 : v) : (q.bi ? -1 : 0);
                                 else y = open ? (q.bi ? sRand[g] : (sRand[g] + 1) * 0.5) : 0;
                             }
+                            if (mode == StepMode::env && sT0On && sOk[g] && layerOk)
+                            {   // trial 77: an envelope step (attack ea, decay ed) at the step's value
+                                const double ea = q.ea > 0 ? q.ea : 0.003, ed = q.ed > 0 ? q.ed : 0.18;
+                                const int rat6 = st.r > 1 ? std::min (8, (int) st.r) : 1;
+                                double el = t - sT0[g];
+                                if (rat6 > 1) el = (sFrac[g] * rat6 - std::floor (sFrac[g] * rat6)) * ((60 / OR (S->bpm, 120)) * q.beats) / rat6;
+                                const double en = el < ea ? el / ea : std::exp (-4.6 * (el - ea) / ed);
+                                y = NUL (st.v, 1) * en;
+                            }
                             if (stepLike || mode == StepMode::off || ! sOk[g] || ! layerOk) voice.luni[p] = q.bi ? 0 : 1;
+                            if (mode == StepMode::env) voice.luni[p] = 1;
                             const double cfo = sCoef[g];
                             voice.lsm[p] = cfo >= 1 ? y : voice.lsm[p] + (y - voice.lsm[p]) * cfo;
                             lv[p] = voice.lsm[p];
@@ -668,6 +726,7 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                     else if (xGate)
                     {
                         if (dest >= 1 && dest <= 39) xd[dest] += dest >= 15 && dest <= 17 ? a * 12 : a;
+                        else if (dest >= 100 && dest <= 102) xd[dest - 60] += a;
                         else if (dest == D_gate) gateMul *= 1 - std::min (1.0, std::abs (slot.amount * sg)) * (1 - clamp ((sourceValue (slot.src, voice, l1, l2, wheel, lv) + 1) * 0.5, 0, 1));
                     }
                 }
@@ -704,6 +763,7 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                                     else if (u < 0.35) voice.dtrig[p] = 0;
                                 }
                                 else if (dest >= 1 && dest <= 39) xd[dest] += dest >= 15 && dest <= 17 ? a * 12 : a;
+                                else if (dest >= 100 && dest <= 102) xd[dest - 60] += a;
                             }
                         }
                     }
@@ -731,6 +791,7 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                 const double fcTarget = clamp (OR (filter.cutoff, 1000) * std::pow (2.0, oct), 28, sr * 0.45);
                 voice.fc += (fcTarget - voice.fc) * 0.05;
 
+                if (fsAny && voice.lastType != (int) filter.type && voice.lastType >= 0 && voice.lastType <= 3 && (int) filter.type >= 0 && (int) filter.type <= 3) voice.lastType = (int) filter.type;   // trial 77: a step switching LP/HP/BP/NOTCH keeps the filter's state
                 if (voice.lastType != (int) filter.type)
                 {
                     std::fill (std::begin (voice.comb), std::end (voice.comb), 0.f);
@@ -884,6 +945,11 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                     double density = filter.density != filter.density ? 0.5 : clamp (filter.density, 0, 1);
                     double dsize = filter.dsize != filter.dsize ? 0.5 : clamp (filter.dsize, 0, 1);
                     double dguard = filter.dguard != filter.dguard ? 0 : clamp (filter.dguard, 0, 1);
+                    // trial 75: DE-ESS (amount, frequency) and SAT
+                    double deess = filter.deess != filter.deess ? 0 : clamp (filter.deess, 0, 1);
+                    double dsF = 1000 * std::pow (2.0, (filter.deessF != filter.deessF ? 0.5 : clamp (filter.deessF, 0, 1)) * 3.32);
+                    double dsat = filter.dsat != filter.dsat ? 0 : clamp (filter.dsat, 0, 1);
+                    bool dsOn = deess > 0.001; double dsG = dsOn ? std::tan (PI * std::min (dsF, sr * 0.45) / sr) : 0, dsH = 1 / (1 + 1.41421356 * dsG + dsG * dsG);
                     if (xGate)
                     {
                         if (xd[21] != 0) ping = clamp (ping + xd[21], 0, 1);
@@ -896,6 +962,13 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                         if (xd[37] != 0) density = clamp (density + xd[37], 0, 1);
                         if (xd[38] != 0) dsize = clamp (dsize + xd[38], 0, 1);
                         if (xd[39] != 0) dguard = clamp (dguard + xd[39], 0, 1);
+                    }
+                    if (xGate && (xd[40] != 0 || xd[41] != 0 || xd[42] != 0))
+                    {   // trial 76: the DE-ESS / FREQ / SAT routes
+                        if (xd[40] != 0) deess = clamp (deess + xd[40], 0, 1);
+                        if (xd[42] != 0) dsat = clamp (dsat + xd[42], 0, 1);
+                        if (xd[41] != 0) dsF = 1000 * std::pow (2.0, clamp ((filter.deessF != filter.deessF ? 0.5 : clamp (filter.deessF, 0, 1)) + xd[41], 0, 1) * 3.32);
+                        dsOn = deess > 0.001; dsG = dsOn ? std::tan (PI * std::min (dsF, sr * 0.45) / sr) : 0; dsH = 1 / (1 + 1.41421356 * dsG + dsG * dsG);
                     }
                     const bool styleStream = filter.dripStyleStream, styleSplash = filter.dripStyleSplash, hasStyle = styleStream || styleSplash;
                     const DripMode dripMode = filter.dripMode;
@@ -1031,6 +1104,42 @@ void VoiceEngine::process (float* Lch, float* Rch, int frames, double now, doubl
                         dripL = pri + sec * 0.9; dripR = pri + (sec * (1 - dwidth) + dl[tap] * dwidth) * 0.9;
                         if (voice.dGuard != 1) { dripL *= voice.dGuard; dripR *= voice.dGuard; }
                         if (finite (dripL) && finite (dripR)) dripSt = true; else std::fill (dl, dl + 32, 0.f);
+                    }
+                    if (dsat > 0.001)
+                    {   // trial 75: SAT
+                        const double sk = 0.5 + dsat * 3.5, smk = (1 + dsat * 1.5) / sk, swet = dsat < 0.1 ? dsat * 10 : 1;
+                        if (dripSt) { dripL += (std::tanh (dripL * sk) * smk - dripL) * swet; dripR += (std::tanh (dripR * sk) * smk - dripR) * swet; }
+                        else shaped += (std::tanh (shaped * sk) * smk - shaped) * swet;
+                    }
+                    if (dsOn)
+                    {   // trial 75: DE-ESS, a split-band compressor on the top of the drip
+                        const double atk = 1 - std::exp (-1 / (0.0006 * sr)), rel = 1 - std::exp (-1 / (0.07 * sr));
+                        const double xl = dripSt ? dripL : shaped, xr = dripSt ? dripR : shaped;
+                        const double hl = (xl - (1.41421356 + dsG) * voice.dsL - voice.dsL2) * dsH, al = dsG * hl, bl = al + voice.dsL; voice.dsL = bl + al; const double cl = dsG * bl, ll = cl + voice.dsL2; voice.dsL2 = ll + cl;
+                        const double hr = (xr - (1.41421356 + dsG) * voice.dsR - voice.dsR2) * dsH, ar = dsG * hr, br = ar + voice.dsR; voice.dsR = br + ar; const double cr = dsG * br, lr = cr + voice.dsR2; voice.dsR2 = lr + cr;
+                        const double h = std::max (std::abs (hl), std::abs (hr)), a = std::max (std::abs (xl), std::abs (xr));
+                        voice.dsEH += (h - voice.dsEH) * (h > voice.dsEH ? atk : rel); voice.dsEA += (a - voice.dsEA) * (a > voice.dsEA ? atk : rel);
+                        const double thr = (0.55 - 0.4 * deess) * voice.dsEA + 1e-6; double g = voice.dsEH > thr ? std::pow (thr / voice.dsEH, 0.6 + 1.4 * deess) : 1; const double floor = 1 - 0.92 * deess; if (g < floor) g = floor; const double M = std::sqrt (g);
+                        if (dripSt) { dripL = ll + 1.41421356 * M * bl + g * hl; dripR = lr + 1.41421356 * M * br + g * hr; } else shaped = ll + 1.41421356 * M * bl + g * hl;
+                        if (! finite (voice.dsL) || ! finite (voice.dsR) || ! finite (voice.dsEH) || ! finite (voice.dsEA) || ! finite (voice.dsL2) || ! finite (voice.dsR2)) voice.dsL = voice.dsR = voice.dsL2 = voice.dsR2 = voice.dsEH = voice.dsEA = 0;
+                    }
+                    {   // trial 79: a second filter in series after the drip
+                        const FiltType ty9 = filter.stype; const int m9 = ty9 == FiltType::lowpass ? 1 : ty9 == FiltType::highpass ? 2 : ty9 == FiltType::bandpass ? 3 : ty9 == FiltType::notch ? 4 : 0;
+                        if (m9)
+                        {
+                            const double f9 = clamp (filter.scut > 0 ? filter.scut : 1200, 30, sr * 0.45), r9 = clamp (filter.sres != filter.sres ? 0.3 : filter.sres, 0, 0.97);
+                            const double g9 = std::tan (PI * f9 / sr), k9 = 2 - 1.9 * r9, h9 = 1 / (1 + k9 * g9 + g9 * g9);
+                            const double x9 = dripSt ? dripL : shaped;
+                            double hp = (x9 - (k9 + g9) * voice.s9L1 - voice.s9L2) * h9, bp = g9 * hp + voice.s9L1; voice.s9L1 = g9 * hp + bp; double lp = g9 * bp + voice.s9L2; voice.s9L2 = g9 * bp + lp;
+                            const double y9 = m9 == 1 ? lp : m9 == 2 ? hp : m9 == 3 ? bp * k9 : x9 - k9 * bp;
+                            if (dripSt) dripL = y9; else shaped = y9;
+                            if (dripSt)
+                            {
+                                hp = (dripR - (k9 + g9) * voice.s9R1 - voice.s9R2) * h9; bp = g9 * hp + voice.s9R1; voice.s9R1 = g9 * hp + bp; lp = g9 * bp + voice.s9R2; voice.s9R2 = g9 * bp + lp;
+                                dripR = m9 == 1 ? lp : m9 == 2 ? hp : m9 == 3 ? bp * k9 : dripR - k9 * bp;
+                            }
+                            if (! finite (voice.s9L1) || ! finite (voice.s9L2) || ! finite (voice.s9R1) || ! finite (voice.s9R2)) voice.s9L1 = voice.s9L2 = voice.s9R1 = voice.s9R2 = 0;
+                        }
                     }
                 }
                 else

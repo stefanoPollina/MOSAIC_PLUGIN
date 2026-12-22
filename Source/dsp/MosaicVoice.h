@@ -69,6 +69,8 @@ private:
         double dripPh = 0, dripWait = 0, dripAge = 0, dripHit = 0, dripSize = 0.5, dripJit = 0, dripRatio = 0, dripAmp = 0, dripRate = 1;
         float dripDelay[32] {}; int dripDPos = 0; int splashN = 0;
         double stW = 0, spW = 0, dripKind = 1, dGuard = 1, dgLvl = 0;
+        double dsL = 0, dsR = 0, dsL2 = 0, dsR2 = 0, dsEH = 0, dsEA = 0;   // trial 75: DRIP DE-ESS
+        double s9L1 = 0, s9L2 = 0, s9R1 = 0, s9R2 = 0;                     // trial 79: the filter in series
         // the cross-engine routes' sums (trials 55-56), from the last sample's matrix pass; kept across notes, as the page's voice objects keep theirs
         double mxScan = 0, mxE[8] {}, mxM[4] {}, mxX[XI_N] {}; Env mxPA, mxPF;
     };
@@ -107,7 +109,11 @@ private:
     double efE = 0, efZ[8] {}, efC[10] {}; unsigned efN = 0; bool efInit = false;
     double fgF = 1000, fgG = 1, fgZ[8] {}, fgC[10] {}; unsigned fgN = 0; bool fgInit = false;
     double ug[16] {}; double uAbs = -1e12; int uMask = 0, uRise = 0; double uK = 1;
-    double xd[40] {};
+    double xd[48] {};   // 1-39 the page's X_DEST, 40-42 DRIP DE-ESS / FREQ / SAT (trial 76)
+    // trials 77-78: a lane step can switch its layers' filter type (seq.fs) and lock filter settings (st.pl)
+    double sT0[16] {}; bool sT0On = false, fsAny = false, lyDirty = true; FiltType fsO[2] { FiltType::missing, FiltType::missing };
+    struct PlLock { int g = -1; const SeqStep* st = nullptr; } plO[2];
+    Layer lyO[2]; bool lyUse[2] {}; const State* lyState = nullptr;
     uint8_t cf[16] {};
     double sAbs[16]; int sK[16] {}; uint8_t sOk[16] {}; double sRand[16] {}, sCoef[16], sFrac[16] {};
 };

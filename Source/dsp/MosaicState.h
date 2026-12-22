@@ -21,7 +21,7 @@ enum class FiltType : int { missing = -1, lowpass, highpass, bandpass, notch, co
 enum class DripMode : int { both, even, rain, splash, stream, storm, threeD };
 enum class FmMode : int { off, fm, pd, both };
 enum class PdCurve : int { bend, sine, pulse, res1, res2, res3 };
-enum class StepMode : int { wave, mul, step, rand, off };
+enum class StepMode : int { wave, mul, step, rand, off, env, other };   // env: trial 77's envelope step; other: an unknown mode (behaves like rand, not step-like)
 enum class StepLayer : int { any, A, B, AB };
 
 // mod sources: 0 = none; 1 lfo1, 2 lfo2, 3 amp, 4 filter, 5 vel, 6 wheel, 7 key, 8 drip, 9 rain; 10+n = "l??N" (n = char3 - '1', 0..7)
@@ -41,6 +41,8 @@ struct Filter
 {
     FiltType type = FiltType::missing; double cutoff = NaN, res = NaN, env = NaN, lfo = NaN, key = NaN, drive = NaN, slope = NaN, comb = NaN, vowel = NaN;
     double ping = NaN, sweep = NaN, fall = NaN, bubble = NaN, fm = NaN, chirp = NaN, dwidth = NaN, density = NaN, dsize = NaN, dguard = NaN;
+    double deess = NaN, deessF = NaN, dsat = NaN;          // trial 75: DRIP DE-ESS and SAT
+    FiltType stype = FiltType::missing; double scut = NaN, sres = NaN;   // trial 79: the second filter in series
     DripMode dripMode = DripMode::both; bool dripStorm = false, drip3d = false, dripStyleSplash = false, dripStyleStream = false;
 };
 struct Layer
@@ -51,8 +53,10 @@ struct Layer
     FmMode fmMode = FmMode::off; PdCurve pdCurve = PdCurve::bend;
 };
 struct Route { double a = 0; int d = D_none; int t = 0; bool valid = false; };   // t: 0 own, 1 A, 2 B, 3 both
-struct SeqStep { bool t = false; double p = NaN, s = NaN, v = NaN, r = NaN, mo = NaN; StepLayer l = StepLayer::any; StepMode m = StepMode::wave; LfoWave w = LfoWave::missing; };
-struct LfoSeq { bool on = false; double length = NaN, slew = NaN; double beats = 0.25; bool bi = false; std::vector<SeqStep> steps; };
+struct SeqStep { bool t = false; double p = NaN, s = NaN, v = NaN, r = NaN, mo = NaN; StepLayer l = StepLayer::any; StepMode m = StepMode::wave; LfoWave w = LfoWave::missing;
+    FiltType f = FiltType::missing;                         // trial 77: the filter type this step switches to (seq.fs)
+    bool hasPl = false; std::vector<std::pair<int, double>> pl; };   // trial 78: parameter locks (filter field id, value)
+struct LfoSeq { bool on = false; double length = NaN, slew = NaN; double beats = 0.25; bool bi = false; std::vector<SeqStep> steps; bool fs = false; double ea = NaN, ed = NaN; };
 struct Lfo
 {
     bool present = false; LfoWave wave = LfoWave::missing; double rate = NaN, morph = NaN, fold = NaN; bool retrig = false;
@@ -64,6 +68,7 @@ struct USeq { bool present = false, on = false, retrig = false; std::vector<int>
 struct State
 {
     bool present = false;
+    double glideAll = NaN;   // trial 75: GLIDE for every step lane
     double bendRange = NaN, detune = NaN, unison = NaN, bpm = NaN, duck = NaN, duckRel = NaN, duckShape = NaN, duckRate = NaN;
     bool combOn = false; double combTune = 0.35, combFb = 0.55, combMix = 0.35;   // RESO COMB (state.comb)
     bool envOn = false; double envSens = 0.65, envRes = 0.48, envRange = 0.55;   // ENVELOPE FILTER (state.envf)
@@ -76,5 +81,7 @@ struct State
 };
 
 State stateFromJson (const json::Value& v);
+int filterFieldId (const std::string& k);          // parameter locks: a filter field's id (0 = not a number field)
+void setFilterField (Filter& f, int id, double v);
 int xDest (const std::string& name);   // X_DEST, 0 when not one
 } // namespace mosaic
