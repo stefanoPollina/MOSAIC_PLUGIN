@@ -66,7 +66,7 @@ juce_add_binary_data(MosaicUI NAMESPACE BinaryData SOURCES ui/index.html ui/wtba
 
 target_sources(MOSAIC PRIVATE
     Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/BrowserHost.cpp
-    Source/dsp/MosaicVoice.cpp Source/dsp/MosaicState.cpp Source/dsp/MosaicFx.cpp
+    Source/dsp/MosaicVoice.cpp Source/dsp/MosaicState.cpp Source/dsp/MosaicFx.cpp Source/dsp/Crosstalk.cpp
     Source/dsp/TableEngine.cpp Source/dsp/WtCore.cpp Source/dsp/PeriodicOsc.cpp
     Source/formula/jsrt.cpp Source/formula/FormulaExpr.cpp Source/formula/FormulaGen.cpp Source/formula/FormulaHost.cpp
     Source/elements/ElementsCore.cpp Source/elements/ElementsBreath.cpp Source/elements/ElementsVoicing.cpp Source/elements/ElementsRhythm.cpp Source/elements/ElementsHost.cpp

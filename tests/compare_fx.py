@@ -32,6 +32,9 @@ CASES = [
     case('ch_master', chorusOn=True, master=1.0),
     case('everything', drive=0.3, phaserOn=True, phaserWet=0.3, delayWet=0.3, delaySync='1/8', multiOn=True, multiWet=0.2, reverbWet=0.3, shimmerOn=True, shimmerMode='air', shimmerLevel=0.2,
          busFilter=-0.2, chorusOn=True, ppOn=True, crushOn=True, crushBits=10, crushMix=0.3, tremOn=True, widthOn=True, compOn=True, master=1.0),
+    # DUB SPACE ECHO with its feedback (trial 110: the L->R crossing one quantum late, as Chrome runs the page's cycle)
+    case('dub', dubOn=True), case('dub_hot', dubOn=True, dubFb=0.95, dubMix=0.6, dubDiv=2), case('dub_slow', dubOn=True, dubFb=0.8, dubDiv=4, bpm=90),
+    case('dub_throw', dubThrow=True, dubMix=0.5),
 ]
 only = os.environ.get('ONLY'); CASES = [c for c in CASES if not only or c[0] in only.split(',')]
 

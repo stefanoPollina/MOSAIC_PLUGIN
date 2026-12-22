@@ -599,7 +599,9 @@ void MosaicFx::process (float* L, float* R, int n, double now)
                 dubHp.coeffs (210, 1); dubLp.coeffs (1850, 1);
                 float y[2], sat[2];
                 for (int c = 0; c < 2; ++c) { y[c] = dubLp.tick (c, dubHp.tick (c, dubD.read (c, c ? tr : tl))); sat[c] = wa::shapeCurve (dubCurve, y[c]) * dg; }
-                dubD.write (0, o[0] * ds + dubLoop.read (1)); dubD.write (1, o[1] * ds + sat[0]); dubLoop.write (1, sat[1]);
+                // Chrome runs the page's cycle with the left side's feedback into the right line one render quantum late (measured: L->R lands 128
+                // frames after tl + tr, R->L on time), so the L->R path goes through the 128-frame lag
+                dubD.write (0, o[0] * ds + sat[1]); dubD.write (1, o[1] * ds + dubLoop.read (0)); dubLoop.write (0, sat[0]);
                 for (int c = 0; c < 2; ++c) o[c] += y[c] * dwet;
             }
             dubD.advance(); dubLoop.advance();
