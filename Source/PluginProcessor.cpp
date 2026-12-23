@@ -77,6 +77,7 @@ void MosaicProcessor::prepareToPlay (double sampleRate, int)
     ct.prepare (sr);
     orbMix.prepare (sr);
     ringL.assign (1 << 16, 0.f); ringR.assign (1 << 16, 0.f);
+    histL.assign (1 << 19, 0.f); histR.assign (1 << 19, 0.f);
     renderedFrames = 0; hostFrames = 0; ringRead = 0;
     setLatencySamples (128);
     // the first state: whatever the page sent last, or Mosaic's defaults until it does
@@ -391,8 +392,20 @@ void MosaicProcessor::renderQuantum()
     const size_t mask = ringL.size() - 1;
     for (int i = 0; i < 128; ++i) { ringL[(size_t) (frame + i) & mask] = L[i]; ringR[(size_t) (frame + i) & mask] = R[i]; }
     // the recorder's capture (as Mosaic's capture worklet: the main output, by frame)
+    const size_t hmask = histL.size() - 1;
+    if (recActive && ! recStarted && frame > recBegin && recBegin < recEnd)
+    {   // the record message came after its span began (the page was busy): what was already played comes from the history
+        const long long from = std::max ((long long) recBegin, frame - (long long) histL.size() + 256), to = std::min (frame, (long long) recEnd);
+        if (from < to) { recStarted = true; recStartedFlag = true; }
+        for (long long f = from; f < to; ++f)
+        {
+            const auto w = recFifo.write (1);
+            if (w.blockSize1 > 0) { recBuf[(size_t) w.startIndex1 * 2] = histL[(size_t) f & hmask]; recBuf[(size_t) w.startIndex1 * 2 + 1] = histR[(size_t) f & hmask]; }
+        }
+    }
     for (int i = 0; i < 128; ++i)
     {
+        histL[(size_t) (frame + i) & hmask] = L[i]; histR[(size_t) (frame + i) & hmask] = R[i];
         const float x = L[i], y = R[i]; const long long f = frame + i;
         recPeak = std::max (recPeak, std::max (std::abs (x), std::abs (y))); recSq += (x * x + y * y) * .5; ++recN;
         if (recActive && f >= recBegin && f < recEnd)

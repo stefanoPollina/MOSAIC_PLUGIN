@@ -132,6 +132,7 @@ private:
     // rendering in 128-frame quanta (one quantum of latency, reported to the host)
     std::atomic<long long> renderedFrames { 0 }; long long hostFrames = 0;
     std::vector<float> ringL, ringR; long long ringRead = 0;
+    std::vector<float> histL, histR;   // the last ~10 s of the main output by frame: a bounce whose record message comes late is filled from it
     void renderQuantum();
     struct MxRoutes { bool scan = false, wt = false, el = false, mac = false; };
     static MxRoutes mxRoutes (const mosaic::State* s);
